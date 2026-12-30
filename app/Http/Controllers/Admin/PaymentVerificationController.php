@@ -69,7 +69,9 @@ class PaymentVerificationController extends Controller
 
                 if ($validated['decision'] === 'approve') {
                     $lockedOrder->update([
+                        'status' => 'confirmed',
                         'payment_status' => 'paid',
+                        'paid_at' => now(),
                         'payment_review_note' => filled($validated['note'] ?? null) ? $validated['note'] : null,
                         'payment_reviewed_at' => now(),
                     ]);

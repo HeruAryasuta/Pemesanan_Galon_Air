@@ -38,7 +38,7 @@
 
         <div class="flex items-center justify-between gap-3 pt-1">
             <label for="remember" class="inline-flex cursor-pointer items-center gap-2 text-[11px] text-slate-600">
-                <input id="remember" type="checkbox" name="remember" class="h-4 w-4 rounded border-slate-300 text-[#12377f] focus:ring-[#31569e]">
+                <input id="remember" type="checkbox" name="remember" value="1" @checked(old('remember')) class="h-4 w-4 rounded border-slate-300 text-[#12377f] focus:ring-[#31569e]">
                 Ingat saya
             </label>
             <button type="submit" class="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#12377f] px-5 text-xs font-bold text-white shadow-sm transition hover:bg-[#09296d] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2">Masuk</button>

@@ -101,14 +101,18 @@
                                             <p class="text-sm font-bold text-[#09296d]">Rp{{ number_format($product->price, 0, ',', '.') }}</p>
                                             <span class="text-[10px] font-medium text-emerald-700">Stok tersedia</span>
                                         </div>
-                                        <form method="POST" action="{{ route('user.cart.store') }}" class="mt-3">
-                                            @csrf
-                                            <input type="hidden" name="product_id" value="{{ $product->id }}">
-                                            <input type="hidden" name="quantity" value="1">
-                                            <button type="submit" class="w-full rounded-full bg-[#09296d] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#123a8e] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2">
-                                                Tambah ke Keranjang
-                                            </button>
-                                        </form>
+                                        @if ($deliveryHoliday)
+                                            <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-center text-[10px] font-semibold text-amber-800">Pengiriman sedang libur</p>
+                                        @else
+                                            <form method="POST" action="{{ route('user.cart.store') }}" class="mt-3">
+                                                @csrf
+                                                <input type="hidden" name="product_id" value="{{ $product->id }}">
+                                                <input type="hidden" name="quantity" value="1">
+                                                <button type="submit" class="w-full rounded-full bg-[#09296d] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#123a8e] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2">
+                                                    Tambah ke Keranjang
+                                                </button>
+                                            </form>
+                                        @endif
                                     </div>
                                 </article>
                             @endforeach
@@ -148,14 +152,16 @@
                                             <p class="my-0.5 text-[10px] font-semibold text-[#75809a]" aria-hidden="true">+</p>
                                             <a href="{{ route('user.products.show', $pair['companion']) }}" class="block truncate text-[11px] font-semibold text-[#263044] hover:text-[#12377f]">{{ $pair['companion']->name }}</a>
                                         </div>
-                                        <form method="POST" action="{{ route('user.cart.store') }}">
-                                            @csrf
-                                            <input type="hidden" name="product_id" value="{{ $pair['companion']->id }}">
-                                            <input type="hidden" name="quantity" value="1">
-                                            <button type="submit" class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#12377f] text-white transition hover:bg-[#09296d] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2" aria-label="Tambah {{ $pair['companion']->name }} ke keranjang">
-                                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12m-6-6h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                                            </button>
-                                        </form>
+                                        @unless ($deliveryHoliday)
+                                            <form method="POST" action="{{ route('user.cart.store') }}">
+                                                @csrf
+                                                <input type="hidden" name="product_id" value="{{ $pair['companion']->id }}">
+                                                <input type="hidden" name="quantity" value="1">
+                                                <button type="submit" class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#12377f] text-white transition hover:bg-[#09296d] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2" aria-label="Tambah {{ $pair['companion']->name }} ke keranjang">
+                                                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12m-6-6h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                                </button>
+                                            </form>
+                                        @endunless
                                     </div>
                                 </div>
                             @endforeach
@@ -177,7 +183,7 @@
                 <div class="grid gap-5 sm:grid-cols-[1.5fr_1fr_1fr_1fr] lg:gap-10">
                     <div>
                         <h2 class="text-sm font-bold text-[#1a2437]">Padmatirta Wisesa Depo</h2>
-                        <p class="mt-2 max-w-xs text-[10px] leading-4 text-slate-600">Melayani kebutuhan harian dengan cepat dan tepat di area Gunung Anyar dan sekitarnya.</p>
+                        <p class="mt-2 max-w-xs text-[10px] leading-4 text-slate-600">Melayani wilayah Surabaya timur-selatan dan Sidoarjo utara.</p>
                     </div>
                     <div>
                         <h3 class="text-[10px] font-bold text-[#1a2437]">Layanan</h3>
@@ -197,9 +203,8 @@
                     <div>
                         <h3 class="text-[10px] font-bold text-[#1a2437]">Area Pengiriman</h3>
                         <ul class="mt-2 space-y-1.5 text-[10px] text-slate-600">
-                            <li>Gunung Anyar</li>
-                            <li>Medokan Ayu</li>
-                            <li>Rungkut</li>
+                            <li>Surabaya: Rungkut, Gunung Anyar, Sukolilo, Tenggilis Mejoyo, Wonocolo, Mulyorejo</li>
+                            <li>Sidoarjo: Waru/Wadung Asri, Gedangan, Sedati, Taman, Buduran</li>
                         </ul>
                     </div>
                 </div>

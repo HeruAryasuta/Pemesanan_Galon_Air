@@ -3,12 +3,12 @@
 @section('title', 'Kelola Pesanan')
 
 @section('content')
-    @php($statusLabels = ['pending' => 'Menunggu konfirmasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Dalam pengantaran', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
+    @php($statusLabels = ['pending' => 'Menunggu pembayaran/verifikasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Dalam pengantaran', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
             <p class="text-[10px] font-bold uppercase tracking-[0.14em] text-[#4162a5]">Operasional toko</p>
             <h1 class="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Kelola Pesanan</h1>
-            <p class="mt-1 text-sm text-slate-500">Konfirmasi pesanan, atur pengantaran, dan pantau pembayaran COD maupun transfer.</p>
+            <p class="mt-1 text-sm text-slate-500">Pantau pesanan, atur pengantaran melalui optimasi rute, dan verifikasi pembayaran transfer.</p>
         </div>
         <form method="GET" action="{{ route('admin.orders.index') }}" class="flex items-center gap-2">
             <label for="order-status-filter" class="text-xs font-semibold text-slate-600">Status</label>
@@ -53,7 +53,7 @@
                                     <p class="mt-1 text-[11px] text-slate-500">{{ $order->user->email }}</p>
                                 </td>
                                 <td class="px-4 py-4">
-                                    <span class="rounded-full bg-[#edf2ff] px-2.5 py-1 text-[10px] font-bold text-[#31569e]">{{ $statusLabels[$order->status] ?? $order->status }}</span>
+                                    <span class="rounded-full bg-[#edf2ff] px-2.5 py-1 text-[10px] font-bold text-[#31569e]">{{ $order->status === 'pending' && $order->payment_method === 'bank_transfer' && $order->payment_status === 'pending_verification' ? 'Menunggu verifikasi pembayaran' : ($order->status === 'pending' && $order->payment_method === 'bank_transfer' ? 'Menunggu pembayaran' : ($statusLabels[$order->status] ?? $order->status)) }}</span>
                                 </td>
                                 <td class="px-4 py-4">
                                     <p class="text-xs font-semibold">{{ $order->payment_method === 'cod' ? 'COD' : $order->payment_method }}</p>

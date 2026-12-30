@@ -14,6 +14,8 @@ class Order extends Model
         'discount_amount',
         'order_address_label',
         'order_address_text',
+        'order_house_number',
+        'order_recipient_name',
         'order_latitude',
         'order_longitude',
         'order_service_zone_id',
@@ -31,6 +33,8 @@ class Order extends Model
         'delivery_fee',
         'payment_method',
         'payment_status',
+        'paid_at',
+        'split_at',
         'payment_deadline_at',
         'payment_proof_path',
         'payment_review_note',
@@ -52,10 +56,19 @@ class Order extends Model
             'stock_restored_at' => 'datetime',
             'refunded_at' => 'datetime',
             'ordered_at' => 'datetime',
+            'paid_at' => 'datetime',
+            'split_at' => 'datetime',
             'payment_deadline_at' => 'datetime',
             'payment_submitted_at' => 'datetime',
             'payment_reviewed_at' => 'datetime',
         ];
+    }
+
+    public function getInvoiceNumberAttribute(): string
+    {
+        $issuedAt = $this->ordered_at ?? $this->created_at;
+
+        return sprintf('INV-%s-%06d', $issuedAt?->format('Y') ?? now()->format('Y'), $this->id);
     }
 
     public function user()
@@ -76,6 +89,16 @@ class Order extends Model
     public function getDeliveryAddressAttribute(): ?string
     {
         return $this->order_address_text ?? $this->address?->full_address;
+    }
+
+    public function getDeliveryHouseNumberAttribute(): ?string
+    {
+        return $this->order_house_number ?? $this->address?->house_number;
+    }
+
+    public function getDeliveryRecipientNameAttribute(): ?string
+    {
+        return $this->order_recipient_name ?? $this->address?->recipient_name;
     }
 
     public function getDeliveryLatitudeAttribute(): ?string
@@ -100,7 +123,7 @@ class Order extends Model
 
     public function getDeliveryServiceZoneAreaAttribute(): ?string
     {
-        return $this->order_service_zone_area ?? $this->address?->serviceZone?->area_description;
+        return $this->order_service_zone_area ?? $this->address?->detected_area;
     }
 
     public function items()
@@ -111,5 +134,10 @@ class Order extends Model
     public function delivery()
     {
         return $this->hasOne(Delivery::class);
+    }
+
+    public function deliveries()
+    {
+        return $this->hasMany(Delivery::class)->orderBy('shipment_number');
     }
 }

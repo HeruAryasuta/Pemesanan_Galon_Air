@@ -7,5 +7,6 @@ return [
         'Tosa' => (int) env('DELIVERY_RATE_TOSA_PER_KM', 1000),
         'Pick up' => (int) env('DELIVERY_RATE_PICKUP_PER_KM', 1000),
         'Truck' => (int) env('DELIVERY_RATE_TRUCK_PER_KM', 2000),
+        'Ban Double (Truk Double)' => (int) env('DELIVERY_RATE_BAN_DOUBLE_PER_KM', 2000),
     ],
 ];

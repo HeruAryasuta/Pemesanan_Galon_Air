@@ -13,6 +13,7 @@ use App\Models\Route;
 use App\Models\RouteStop;
 use App\Models\ServiceZone;
 use App\Models\User;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -52,8 +53,10 @@ class OrderManagementTest extends TestCase
 
         $this->get(route('admin.orders.show', $order))
             ->assertOk()
-            ->assertSee('Perbarui status pesanan')
-            ->assertSee('Tugaskan kurir')
+            ->assertSee('Status pesanan')
+            ->assertDontSee('Penugasan kurir')
+            ->assertDontSee('Buka Optimasi Rute')
+            ->assertDontSee('Simpan kurir')
             ->assertSee('COD')
             ->assertSee('Pembayaran COD dapat dicatat lunas setelah pesanan selesai diantar.');
     }
@@ -83,7 +86,8 @@ class OrderManagementTest extends TestCase
         $courier = Courier::create([
             'name' => 'Budi Santoso',
             'phone' => '081234567890',
-            'vehicle_type' => 'Sepeda motor',
+            'vehicle_type' => 'Elf',
+            'vehicle_id' => Vehicle::query()->where('vehicle_type', 'Elf')->whereDoesntHave('courier')->value('id'),
             'is_available' => false,
         ]);
         $order->delivery->update([
@@ -91,6 +95,16 @@ class OrderManagementTest extends TestCase
             'status' => 'in_transit',
         ]);
         $order->update(['status' => 'processing']);
+        $route = Route::create([
+            'courier_id' => $courier->id,
+            'route_date' => now()->toDateString(),
+            'status' => 'in_progress',
+        ]);
+        RouteStop::create([
+            'route_id' => $route->id,
+            'delivery_id' => $order->delivery->id,
+            'visit_order' => 1,
+        ]);
 
         $this->actingAs($admin)
             ->put(route('admin.orders.update', $order), ['status' => 'delivered'])
@@ -98,8 +112,11 @@ class OrderManagementTest extends TestCase
             ->assertSessionHas('success', 'Status pesanan diperbarui.');
 
         $this->assertSame('delivered', $order->fresh()->status);
+        $this->assertSame('paid', $order->fresh()->payment_status);
+        $this->assertNotNull($order->fresh()->paid_at);
         $this->assertSame('delivered', $order->delivery->fresh()->status);
         $this->assertNotNull($order->delivery->fresh()->delivered_at);
+        $this->assertSame('completed', $route->fresh()->status);
         $this->assertTrue($courier->fresh()->is_available);
     }
 
@@ -131,7 +148,6 @@ class OrderManagementTest extends TestCase
 
         $this->assertSame('pending', $order->fresh()->refund_status);
         $this->assertSame('paid', $order->fresh()->payment_status);
-
         $this->post(route('admin.orders.refund', $order), [
             'reference' => 'REFUND-123',
             'note' => 'Ditransfer kembali ke rekening pelanggan.',
@@ -152,8 +168,9 @@ class OrderManagementTest extends TestCase
         $courier = Courier::create([
             'name' => 'Kurir Rute',
             'phone' => '081234567890',
-            'vehicle_type' => 'Truck',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
+            'vehicle_type' => 'Ban Double (Truk Double)',
+            'vehicle_id' => Vehicle::query()->where('vehicle_type', 'Ban Double (Truk Double)')->whereDoesntHave('courier')->value('id'),
+            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-1')->value('id'),
             'is_available' => false,
         ]);
         $route = Route::create([
@@ -187,102 +204,19 @@ class OrderManagementTest extends TestCase
         $this->assertTrue($courier->fresh()->is_available);
     }
 
-    public function test_admin_can_assign_an_available_courier(): void
+    public function test_order_detail_does_not_allow_direct_courier_assignment(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         [, $order] = $this->createOrder();
-        $courier = Courier::create([
-            'name' => 'Siti Aminah',
-            'phone' => '081234567891',
-            'vehicle_type' => 'Sepeda motor',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
-            'is_available' => true,
-        ]);
-
-        $this->actingAs($admin)
-            ->post(route('admin.orders.assign-courier', $order), ['courier_id' => $courier->id])
-            ->assertRedirect()
-            ->assertSessionHas('success', 'Kurir berhasil ditugaskan.');
-
-        $this->assertSame($courier->id, $order->delivery->fresh()->courier_id);
-        $this->assertSame('assigned', $order->delivery->fresh()->status);
-        $this->assertFalse($courier->fresh()->is_available);
-    }
-
-    public function test_order_assignment_rejects_a_courier_from_a_different_zone(): void
-    {
-        $admin = User::factory()->create(['role' => 'admin']);
-        [, $order] = $this->createOrder();
-        $courier = Courier::create([
-            'name' => 'Kurir Wilayah Lain',
-            'phone' => '081234567895',
-            'vehicle_type' => 'Truck',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-04')->value('id'),
-            'is_available' => true,
-        ]);
-
-        $this->actingAs($admin)
-            ->post(route('admin.orders.assign-courier', $order), ['courier_id' => $courier->id])
-            ->assertRedirect()
-            ->assertSessionHas('error', 'Wilayah kurir tidak sesuai dengan wilayah alamat pengantaran.');
-
-        $this->assertNull($order->delivery->fresh()->courier_id);
-    }
-
-    public function test_order_assignment_blocks_load_over_vehicle_capacity(): void
-    {
-        $admin = User::factory()->create(['role' => 'admin']);
-        [, $order] = $this->createOrder();
-        $order->items()->update(['quantity' => 3]);
-        $courier = Courier::create([
-            'name' => 'Kurir Motor',
-            'phone' => '081234567896',
-            'vehicle_type' => 'Sepeda motor',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
-            'is_available' => true,
-        ]);
-
-        $this->actingAs($admin)
-            ->post(route('admin.orders.assign-courier', $order), ['courier_id' => $courier->id])
-            ->assertRedirect()
-            ->assertSessionHas('error', 'Jumlah barang melebihi kapasitas kendaraan kurir yang dipilih.');
-
-        $this->assertNull($order->delivery->fresh()->courier_id);
-    }
-
-    public function test_order_detail_only_lists_couriers_matching_zone_and_capacity(): void
-    {
-        $admin = User::factory()->create(['role' => 'admin']);
-        [, $order] = $this->createOrder();
-        $order->items()->update(['quantity' => 3]);
-        $matchingCourier = Courier::create([
-            'name' => 'Kurir Truck Cocok',
-            'phone' => '081234567897',
-            'vehicle_type' => 'Truck',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
-            'is_available' => true,
-        ]);
-        Courier::create([
-            'name' => 'Kurir Motor Tidak Cukup',
-            'phone' => '081234567898',
-            'vehicle_type' => 'Sepeda motor',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
-            'is_available' => true,
-        ]);
-        Courier::create([
-            'name' => 'Kurir Zona Berbeda',
-            'phone' => '081234567899',
-            'vehicle_type' => 'Truck',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-04')->value('id'),
-            'is_available' => true,
-        ]);
 
         $this->actingAs($admin)
             ->get(route('admin.orders.show', $order))
             ->assertOk()
-            ->assertSee($matchingCourier->name)
-            ->assertDontSee('Kurir Motor Tidak Cukup')
-            ->assertDontSee('Kurir Zona Berbeda');
+            ->assertDontSee('Tugaskan kurir')
+            ->assertDontSee('Simpan kurir');
+
+        $this->post('/admin/orders/'.$order->id.'/assign-courier', ['courier_id' => 1])
+            ->assertNotFound();
     }
 
     public function test_cod_payment_cannot_be_marked_paid_before_delivery(): void
@@ -310,6 +244,7 @@ class OrderManagementTest extends TestCase
             ->assertSessionHas('success', 'Pembayaran COD berhasil dicatat sebagai lunas.');
 
         $this->assertSame('paid', $order->fresh()->payment_status);
+        $this->assertNotNull($order->fresh()->paid_at);
 
         $this->post(route('admin.orders.mark-paid', $order))
             ->assertRedirect()
@@ -336,7 +271,7 @@ class OrderManagementTest extends TestCase
             'user_id' => $customer->id,
             'label' => 'Rumah',
             'full_address' => 'Jl. Gunung Anyar No. 10, Surabaya',
-            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-05')->value('id'),
+            'service_zone_id' => ServiceZone::query()->where('code', 'WIL-1')->value('id'),
             'is_primary' => true,
         ]);
         $category = Category::firstOrCreate(['slug' => 'air-galon'], [

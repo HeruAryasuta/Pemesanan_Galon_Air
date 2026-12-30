@@ -49,6 +49,9 @@
                                 <span>
                                     <span class="flex flex-wrap items-center gap-2 text-sm font-bold text-[#202a3b]">{{ $address->label ?: 'Alamat pengantaran' }} @if ($address->is_primary)<span class="rounded-full bg-[#edf2ff] px-2 py-0.5 text-[8px] font-bold text-[#31569e]">Utama</span>@endif</span>
                                     <span class="mt-1 block text-[11px] leading-5 text-slate-600">{{ $address->full_address }}</span>
+                                    @if ($address->house_number || $address->recipient_name)
+                                        <span class="mt-1 block text-[10px] text-slate-500">{{ $address->house_number ? 'No. '.$address->house_number : '' }}{{ $address->house_number && $address->recipient_name ? ' · ' : '' }}{{ $address->recipient_name ? 'Penerima: '.$address->recipient_name : '' }}</span>
+                                    @endif
                                 </span>
                                 <span class="mt-0.5 shrink-0 text-[10px] font-bold text-[#31569e]">Ubah</span>
                             </summary>
@@ -59,20 +62,31 @@
                                 <input type="hidden" name="address_id" value="{{ $address->id }}">
                                 <div>
                                     <label for="label-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Label alamat</label>
-                                    <input id="label-{{ $address->id }}" name="label" type="text" value="{{ old('address_id') == $address->id ? old('label') : $address->label }}" maxlength="100" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                    <input id="label-{{ $address->id }}" name="label" type="text" value="{{ old('address_id') == $address->id ? old('label') : $address->label }}" maxlength="100" required placeholder="Contoh: Rumah atau Kantor" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                    @error('label')@if (old('address_id') == $address->id)<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                                </div>
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label for="house-number-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Nomor rumah</label>
+                                        <input id="house-number-{{ $address->id }}" name="house_number" type="text" value="{{ old('address_id') == $address->id ? old('house_number') : $address->house_number }}" maxlength="50" required placeholder="Contoh: 12A" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                        @error('house_number')@if (old('address_id') == $address->id)<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                                    </div>
+                                    <div>
+                                        <label for="recipient-name-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Nama penerima</label>
+                                        <input id="recipient-name-{{ $address->id }}" name="recipient_name" type="text" value="{{ old('address_id') == $address->id ? old('recipient_name') : $address->recipient_name }}" maxlength="255" required placeholder="Nama yang menerima pesanan" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                        @error('recipient_name')@if (old('address_id') == $address->id)<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                                </div>
                                 </div>
                                 <div>
                                     <label for="full-address-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Alamat lengkap</label>
-                                    <textarea id="full-address-{{ $address->id }}" name="full_address" rows="3" maxlength="1000" required class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">{{ old('address_id') == $address->id ? old('full_address') : $address->full_address }}</textarea>
+                                    <p id="address-help-{{ $address->id }}" class="mb-1 text-[9px] leading-4 text-slate-500">Wajib isi lengkap: jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, kode pos, dan patokan. Titik peta bisa kurang akurat, jadi jangan hanya mengandalkan titik lokasi.</p>
+                                    <textarea id="full-address-{{ $address->id }}" name="full_address" rows="3" maxlength="1000" aria-describedby="address-help-{{ $address->id }}" required class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">{{ old('address_id') == $address->id ? old('full_address') : $address->full_address }}</textarea>
                                 </div>
                                 <div>
-                                    <label for="service-zone-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran</label>
-                                    <select id="service-zone-{{ $address->id }}" name="service_zone_id" required class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
-                                        <option value="">Pilih wilayah sesuai kecamatan</option>
-                                        @foreach ($serviceZones as $zone)
-                                            <option value="{{ $zone->id }}" @selected((string) ($errors->any() && old('address_id') == $address->id ? old('service_zone_id', $address->service_zone_id) : $address->service_zone_id) === (string) $zone->id)>{{ $zone->name }} · {{ $zone->area_description }}</option>
-                                        @endforeach
-                                    </select>
+                                    <label for="service-zone-display-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran (terdeteksi otomatis)</label>
+                                    <input type="hidden" name="service_zone_id" value="{{ $address->detected_zone?->id }}">
+                                    <input type="hidden" name="detected_area" value="{{ $address->detected_area_label }}" data-detected-area-value>
+                                    <input id="service-zone-display-{{ $address->id }}" type="text" value="{{ $address->detected_zone?->name }}{{ $address->detected_zone ? ' - '.($address->detected_area_label ? 'Kecamatan '.$address->detected_area_label : 'Kecamatan belum terdeteksi') : 'Wilayah belum terdeteksi' }}" data-detected-area readonly class="w-full rounded-lg border-[#e0e6f3] bg-slate-50 px-3 py-2 text-xs text-slate-600 read-only:cursor-not-allowed">
                                     @error('service_zone_id')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
                                 </div>
                                 <x-address-location-picker
@@ -109,25 +123,38 @@
                     <form method="POST" action="{{ route('user.addresses.store') }}" class="mt-4 space-y-3">
                         @csrf
                         <div>
-                            <label for="new-label" class="mb-1 block text-[10px] font-semibold text-slate-700">Label alamat <span class="font-normal">(opsional)</span></label>
-                            <input id="new-label" name="label" type="text" value="{{ old('address_id') ? '' : old('label') }}" maxlength="100" placeholder="Contoh: Rumah" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                            <label for="new-label" class="mb-1 block text-[10px] font-semibold text-slate-700">Label alamat</label>
+                            <p class="mb-1 text-[9px] leading-4 text-slate-500">Terisi otomatis dari lokasi pada peta. Anda dapat menggantinya, misalnya Rumah atau Kantor.</p>
+                            <input id="new-label" name="label" type="text" value="{{ old('address_id') ? '' : old('label') }}" maxlength="100" required placeholder="Contoh: Rumah atau Kantor" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                            @error('label')@if (! old('address_id'))<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                        </div>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label for="new-house-number" class="mb-1 block text-[10px] font-semibold text-slate-700">Nomor rumah</label>
+                                <input id="new-house-number" name="house_number" type="text" value="{{ old('address_id') ? '' : old('house_number') }}" maxlength="50" required placeholder="Contoh: 12A" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                @error('house_number')@if (! old('address_id'))<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                            </div>
+                            <div>
+                                <label for="new-recipient-name" class="mb-1 block text-[10px] font-semibold text-slate-700">Nama penerima</label>
+                                <input id="new-recipient-name" name="recipient_name" type="text" value="{{ old('address_id') ? '' : old('recipient_name') }}" maxlength="255" required placeholder="Nama yang menerima pesanan" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                @error('recipient_name')@if (! old('address_id'))<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@endif @enderror
+                        </div>
                         </div>
                         <div>
                             <label for="new-full-address" class="mb-1 block text-[10px] font-semibold text-slate-700">Alamat lengkap</label>
-                            <textarea id="new-full-address" name="full_address" rows="4" maxlength="1000" required placeholder="Jalan, nomor rumah, RT/RW, kelurahan, dan patokan" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">{{ old('address_id') ? '' : old('full_address') }}</textarea>
+                            <p id="new-address-help" class="mb-1 text-[9px] leading-4 text-slate-500">Wajib isi lengkap: jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, kode pos, dan patokan. Titik peta bisa kurang akurat, jadi jangan hanya mengandalkan titik lokasi.</p>
+                            <textarea id="new-full-address" name="full_address" rows="4" maxlength="1000" aria-describedby="new-address-help" required placeholder="Jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota, kode pos, dan patokan" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">{{ old('address_id') ? '' : old('full_address') }}</textarea>
                         </div>
                         <div>
-                            <label for="new-service-zone" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran</label>
-                            <select id="new-service-zone" name="service_zone_id" required class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
-                                <option value="">Pilih wilayah sesuai kecamatan</option>
-                                @foreach ($serviceZones as $zone)
-                                    <option value="{{ $zone->id }}" @selected(! old('address_id') && (string) old('service_zone_id') === (string) $zone->id)>{{ $zone->name }} · {{ $zone->area_description }}</option>
-                                @endforeach
-                            </select>
+                            <label for="new-service-zone" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran (terdeteksi otomatis)</label>
+                            <input id="new-service-zone" type="text" value="{{ old('service_zone_id') ? 'Wilayah terdeteksi' : 'Pilih titik pada peta untuk mendeteksi wilayah' }}" data-detected-area readonly class="w-full rounded-lg border-[#e0e6f3] bg-slate-50 px-3 py-2 text-xs text-slate-600 read-only:cursor-not-allowed">
+                            <input type="hidden" name="service_zone_id" value="{{ old('address_id') ? '' : old('service_zone_id') }}">
+                            <input type="hidden" name="detected_area" value="{{ old('address_id') ? '' : old('detected_area') }}" data-detected-area-value>
                             @error('service_zone_id')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
                         </div>
                         <x-address-location-picker
                             id="new"
+                            :auto-label="true"
                             :latitude="old('address_id') ? '' : old('latitude')"
                             :longitude="old('address_id') ? '' : old('longitude')"
                         />

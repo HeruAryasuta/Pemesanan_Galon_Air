@@ -15,51 +15,76 @@ class OsrmTspService
      * @return array{
      *     distance_meters: int,
      *     duration_seconds: int,
-     *     geometry: array<int, array{0: float, 1: float}>
+     *     geometry: array<int, array{0: float, 1: float}>,
+     *     points: array<int, array{latitude: float, longitude: float, label: string}>
      * }
      */
     public function routeFromDepot(Delivery $delivery): array
     {
-        $depotLatitude = filter_var(config('routing.depot.latitude'), FILTER_VALIDATE_FLOAT);
-        $depotLongitude = filter_var(config('routing.depot.longitude'), FILTER_VALIDATE_FLOAT);
-        if ($depotLatitude === false || $depotLongitude === false
-            || $depotLatitude < -90 || $depotLatitude > 90
-            || $depotLongitude < -180 || $depotLongitude > 180) {
-            throw new RouteOptimizationException('Koordinat depo belum dikonfigurasi dengan benar.');
+        $route = $delivery->routeStop?->route;
+        if ($route) {
+            $stops = $route->stops;
+            $deliveries = $stops->map(fn ($stop): ?Delivery => $stop->delivery)->filter()->values();
+            if ($deliveries->isEmpty()) {
+                throw new RouteOptimizationException('Rute yang ditetapkan belum memiliki titik pengantaran.');
+            }
+
+            $routeDetails = $route->route_geometry === null
+                || $route->total_distance_meters === null
+                || $route->total_duration_seconds === null
+                    ? $this->routeInOrder($deliveries)
+                    : null;
+            $geometry = $routeDetails['geometry'] ?? $this->validateRouteGeometry($route->route_geometry);
+
+            return [
+                'distance_meters' => $routeDetails['distance_meters'] ?? $route->total_distance_meters,
+                'duration_seconds' => $routeDetails['duration_seconds'] ?? $route->total_duration_seconds,
+                'geometry' => $geometry,
+                'points' => $this->routeMapPoints($deliveries),
+            ];
         }
 
-        $latitude = $delivery->order->delivery_latitude;
-        $longitude = $delivery->order->delivery_longitude;
-        if ($latitude === null || $longitude === null) {
-            throw new RouteOptimizationException('Alamat tujuan belum memiliki koordinat.');
-        }
+        $routeDetails = $this->routeInOrder(collect([$delivery]));
 
-        $destinationLatitude = (float) $latitude;
-        $destinationLongitude = (float) $longitude;
-        $coordinates = [
-            [(float) $depotLongitude, (float) $depotLatitude],
-            [$destinationLongitude, $destinationLatitude],
+        return [
+            'distance_meters' => $routeDetails['distance_meters'],
+            'duration_seconds' => $routeDetails['duration_seconds'],
+            'geometry' => $routeDetails['geometry'],
+            'points' => $this->routeMapPoints(collect([$delivery])),
         ];
-        $baseUrl = rtrim((string) config('services.osrm.url'), '/');
-        if ($baseUrl === '') {
-            throw new RouteOptimizationException('URL server OSRM belum dikonfigurasi.');
+    }
+
+    /**
+     * @param  Collection<int, Delivery>  $deliveries
+     * @return array<int, array{latitude: float, longitude: float, label: string}>
+     */
+    private function routeMapPoints(Collection $deliveries): array
+    {
+        [$coordinates] = $this->routeCoordinates($deliveries);
+        $points = [[
+            'latitude' => $coordinates[0][1],
+            'longitude' => $coordinates[0][0],
+            'label' => 'D',
+        ]];
+
+        foreach (array_slice($coordinates, 1) as $index => $coordinate) {
+            $points[] = [
+                'latitude' => $coordinate[1],
+                'longitude' => $coordinate[0],
+                'label' => (string) ($index + 1),
+            ];
         }
 
-        $route = $this->request($baseUrl.'/route/v1/driving/'.$this->coordinatePath($coordinates), [
-            'overview' => 'full',
-            'geometries' => 'geojson',
-            'steps' => 'false',
-        ]);
-        $roadRoute = $route['routes'][0] ?? null;
-        if (($route['code'] ?? null) !== 'Ok' || ! is_array($roadRoute)) {
-            throw new RouteOptimizationException('OSRM tidak menemukan rute jalan dari depo ke alamat tujuan.');
-        }
+        return $points;
+    }
 
-        $geometry = $roadRoute['geometry']['coordinates'] ?? null;
-        if (! is_array($geometry) || count($geometry) < 2
-            || ! is_numeric($roadRoute['distance'] ?? null) || ! is_numeric($roadRoute['duration'] ?? null)
-            || $roadRoute['distance'] < 0 || $roadRoute['duration'] < 0) {
-            throw new RouteOptimizationException('Respons rute dari OSRM tidak lengkap.');
+    /**
+     * @return array<int, array{0: float, 1: float}>
+     */
+    private function validateRouteGeometry(mixed $geometry): array
+    {
+        if (! is_array($geometry) || count($geometry) < 2) {
+            throw new RouteOptimizationException('Geometri rute yang ditetapkan tidak valid.');
         }
 
         foreach ($geometry as $coordinate) {
@@ -67,18 +92,14 @@ class OsrmTspService
                 || ! is_numeric($coordinate[0]) || ! is_numeric($coordinate[1])
                 || $coordinate[0] < -180 || $coordinate[0] > 180
                 || $coordinate[1] < -90 || $coordinate[1] > 90) {
-                throw new RouteOptimizationException('Geometri rute dari OSRM tidak valid.');
+                throw new RouteOptimizationException('Geometri rute yang ditetapkan tidak valid.');
             }
         }
 
-        return [
-            'distance_meters' => (int) round($roadRoute['distance']),
-            'duration_seconds' => (int) round($roadRoute['duration']),
-            'geometry' => array_map(
-                fn (array $coordinate): array => [(float) $coordinate[0], (float) $coordinate[1]],
-                $geometry,
-            ),
-        ];
+        return array_map(
+            fn (array $coordinate): array => [(float) $coordinate[0], (float) $coordinate[1]],
+            $geometry,
+        );
     }
 
     public function roundTripDistanceMeters(float $destinationLatitude, float $destinationLongitude): int
@@ -139,29 +160,10 @@ class OsrmTspService
             throw new RouteOptimizationException('Pilih minimal satu pengantaran untuk menghitung rute.');
         }
 
+        [$coordinates, $depotLatitude, $depotLongitude] = $this->routeCoordinates($deliveries);
         $baseUrl = rtrim((string) config('services.osrm.url'), '/');
         if ($baseUrl === '') {
             throw new RouteOptimizationException('URL server OSRM belum dikonfigurasi.');
-        }
-
-        $depotLatitude = filter_var(config('routing.depot.latitude'), FILTER_VALIDATE_FLOAT);
-        $depotLongitude = filter_var(config('routing.depot.longitude'), FILTER_VALIDATE_FLOAT);
-        if ($depotLatitude === false || $depotLongitude === false
-            || $depotLatitude < -90 || $depotLatitude > 90
-            || $depotLongitude < -180 || $depotLongitude > 180) {
-            throw new RouteOptimizationException('Koordinat depo belum dikonfigurasi dengan benar.');
-        }
-
-        $coordinates = [[(float) $depotLongitude, (float) $depotLatitude]];
-        foreach ($deliveries as $delivery) {
-            $longitude = (float) $delivery->order->delivery_longitude;
-            $latitude = (float) $delivery->order->delivery_latitude;
-
-            if ($longitude < -180 || $longitude > 180 || $latitude < -90 || $latitude > 90) {
-                throw new RouteOptimizationException('Koordinat salah satu alamat pengantaran tidak valid.');
-            }
-
-            $coordinates[] = [$longitude, $latitude];
         }
 
         $coordinatePath = $this->coordinatePath($coordinates);
@@ -183,6 +185,70 @@ class OsrmTspService
             array_map(fn (int $index): array => $coordinates[$index], $deliveryOrder),
             [$coordinates[0]],
         );
+        $routeDetails = $this->buildRouteDetails(
+            $orderedCoordinates,
+            collect(array_map(fn (int $index): Delivery => $deliveries->values()[$index - 1], $deliveryOrder)),
+            'TSP ini',
+        );
+
+        return [
+            'deliveries' => $routeDetails['deliveries'],
+            'segments' => $routeDetails['segments'],
+            'distance_meters' => $routeDetails['distance_meters'],
+            'duration_seconds' => $routeDetails['duration_seconds'],
+            'manual_distance_meters' => is_finite($manualDistance) ? (int) round($manualDistance) : null,
+            'optimized_distance_meters' => (int) round($optimizedDistance),
+            'geometry' => $routeDetails['geometry'],
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Delivery>  $deliveries
+     * @return array{
+     *     deliveries: Collection<int, Delivery>,
+     *     segments: array<int, array{distance_meters: int, duration_seconds: int}>,
+     *     distance_meters: int,
+     *     duration_seconds: int,
+     *     manual_distance_meters: int,
+     *     optimized_distance_meters: null,
+     *     geometry: array<int, array{0: float, 1: float}>
+     * }
+     */
+    public function routeInOrder(Collection $deliveries): array
+    {
+        if ($deliveries->isEmpty()) {
+            throw new RouteOptimizationException('Pilih minimal satu pengantaran untuk menghitung rute.');
+        }
+
+        [$coordinates] = $this->routeCoordinates($deliveries);
+        $orderedCoordinates = array_merge($coordinates, [$coordinates[0]]);
+        $routeDetails = $this->buildRouteDetails($orderedCoordinates, $deliveries->values(), 'manual ini');
+
+        return [
+            ...$routeDetails,
+            'manual_distance_meters' => $routeDetails['distance_meters'],
+            'optimized_distance_meters' => null,
+        ];
+    }
+
+    /**
+     * @param  array<int, array{0: float, 1: float}>  $orderedCoordinates
+     * @param  Collection<int, Delivery>  $deliveries
+     * @return array{
+     *     deliveries: Collection<int, Delivery>,
+     *     segments: array<int, array{distance_meters: int, duration_seconds: int}>,
+     *     distance_meters: int,
+     *     duration_seconds: int,
+     *     geometry: array<int, array{0: float, 1: float}>
+     * }
+     */
+    private function buildRouteDetails(array $orderedCoordinates, Collection $deliveries, string $routeDescription): array
+    {
+        $baseUrl = rtrim((string) config('services.osrm.url'), '/');
+        if ($baseUrl === '') {
+            throw new RouteOptimizationException('URL server OSRM belum dikonfigurasi.');
+        }
+
         $route = $this->request($baseUrl.'/route/v1/driving/'.$this->coordinatePath($orderedCoordinates), [
             'overview' => 'full',
             'geometries' => 'geojson',
@@ -191,11 +257,11 @@ class OsrmTspService
         ]);
         $roadRoute = $route['routes'][0] ?? null;
         if (($route['code'] ?? null) !== 'Ok' || ! is_array($roadRoute)) {
-            throw new RouteOptimizationException('OSRM tidak dapat membangun geometri jalan untuk urutan TSP ini.');
+            throw new RouteOptimizationException("OSRM tidak dapat membangun geometri jalan untuk urutan {$routeDescription}.");
         }
 
         $legs = $roadRoute['legs'] ?? null;
-        if (! is_array($legs) || count($legs) !== count($deliveries) + 1
+        if (! is_array($legs) || count($legs) !== $deliveries->count() + 1
             || ! is_numeric($roadRoute['distance'] ?? null) || ! is_numeric($roadRoute['duration'] ?? null)
             || $roadRoute['distance'] < 0 || $roadRoute['duration'] < 0) {
             throw new RouteOptimizationException('OSRM tidak mengembalikan jarak atau durasi untuk setiap segmen rute.');
@@ -229,20 +295,50 @@ class OsrmTspService
         }
 
         return [
-            'deliveries' => collect(array_map(
-                fn (int $index): Delivery => $deliveries->values()[$index - 1],
-                $deliveryOrder,
-            )),
+            'deliveries' => $deliveries->values(),
             'segments' => $segments,
             'distance_meters' => (int) round($roadRoute['distance']),
             'duration_seconds' => (int) round($roadRoute['duration']),
-            'manual_distance_meters' => is_finite($manualDistance) ? (int) round($manualDistance) : null,
-            'optimized_distance_meters' => (int) round($optimizedDistance),
             'geometry' => array_map(
                 fn (array $coordinate): array => [(float) $coordinate[0], (float) $coordinate[1]],
                 $geometry,
             ),
         ];
+    }
+
+    /**
+     * @param  Collection<int, Delivery>  $deliveries
+     * @return array{0: array<int, array{0: float, 1: float}>, 1: float, 2: float}
+     */
+    private function routeCoordinates(Collection $deliveries): array
+    {
+        $depotLatitude = filter_var(config('routing.depot.latitude'), FILTER_VALIDATE_FLOAT);
+        $depotLongitude = filter_var(config('routing.depot.longitude'), FILTER_VALIDATE_FLOAT);
+        if ($depotLatitude === false || $depotLongitude === false
+            || $depotLatitude < -90 || $depotLatitude > 90
+            || $depotLongitude < -180 || $depotLongitude > 180) {
+            throw new RouteOptimizationException('Koordinat depo belum dikonfigurasi dengan benar.');
+        }
+
+        $coordinates = [[(float) $depotLongitude, (float) $depotLatitude]];
+        foreach ($deliveries as $delivery) {
+            $longitude = $delivery->order->delivery_longitude;
+            $latitude = $delivery->order->delivery_latitude;
+            if ($longitude === null || $latitude === null || ! is_numeric($longitude) || ! is_numeric($latitude)) {
+                throw new RouteOptimizationException('Salah satu alamat pengantaran belum memiliki koordinat.');
+            }
+
+            $longitude = (float) $longitude;
+            $latitude = (float) $latitude;
+
+            if ($longitude < -180 || $longitude > 180 || $latitude < -90 || $latitude > 90) {
+                throw new RouteOptimizationException('Koordinat salah satu alamat pengantaran tidak valid.');
+            }
+
+            $coordinates[] = [$longitude, $latitude];
+        }
+
+        return [$coordinates, (float) $depotLatitude, (float) $depotLongitude];
     }
 
     /**

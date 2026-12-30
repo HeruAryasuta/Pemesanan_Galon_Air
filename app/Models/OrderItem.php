@@ -26,6 +26,11 @@ class OrderItem extends Model
         return $this->belongsTo(Order::class);
     }
 
+    public function deliveryItems()
+    {
+        return $this->hasMany(DeliveryItem::class);
+    }
+
     public function product()
     {
         return $this->belongsTo(Product::class);

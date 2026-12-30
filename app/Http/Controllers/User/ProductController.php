@@ -5,11 +5,32 @@ namespace App\Http\Controllers\User;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class ProductController extends Controller
 {
+    public function stock(): JsonResponse
+    {
+        $products = Product::query()
+            ->with('category')
+            ->where('is_active', true)
+            ->get(['id', 'category_id', 'stock', 'min_order', 'unit'])
+            ->map(fn (Product $product): array => [
+                'id' => $product->id,
+                'stock' => $product->stock,
+                'min_order' => $product->minimumOrderQuantity(),
+                'max_order_quantity' => null,
+                'unit' => $product->unit,
+            ])
+            ->values();
+
+        return response()
+            ->json(['products' => $products])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
     public function index(Request $request): View
     {
         $validated = $request->validate([

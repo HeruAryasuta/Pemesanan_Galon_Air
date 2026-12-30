@@ -21,7 +21,7 @@
             @foreach ($serviceZones as $zone)
                 <div class="flex items-center justify-between gap-3 rounded-lg border border-[#edf0f7] px-3 py-2.5">
                     <div class="min-w-0">
-                        <p class="text-xs font-bold text-[#202a3b]">{{ $zone->name }} · {{ $zone->area_description }}</p>
+                        <p class="text-xs font-bold text-[#202a3b]">{{ $zone->code }} — {{ $zone->region_label }}</p>
                         <p class="mt-0.5 text-[10px] text-slate-500">{{ $zone->couriers_count }} dari {{ $zone->slot_count }} slot terisi</p>
                     </div>
                     <form method="POST" action="{{ route('admin.couriers.zones.add-slot', $zone) }}">
@@ -70,8 +70,14 @@
                                     @endif
                                 </td>
                                 <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $courier->phone }}</td>
-                                <td class="px-4 py-3 text-slate-600">{{ $courier->vehicle_type ?: 'Belum diatur' }}</td>
-                                <td class="px-4 py-3 text-slate-600">{{ $courier->serviceZone?->name }}{{ $courier->serviceZone ? ' · '.$courier->serviceZone->area_description : 'Belum ditetapkan' }}</td>
+                                <td class="px-4 py-3 text-slate-600">
+                                    @if ($courier->vehicle)
+                                        {{ $courier->vehicle->code }} — {{ $courier->vehicle_type }}
+                                    @else
+                                        <span class="font-semibold text-amber-700">Belum ditetapkan</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-slate-600">{{ $courier->serviceZone?->code }}{{ $courier->serviceZone ? ' — '.$courier->serviceZone->region_label : 'Belum ditetapkan' }}</td>
                                 <td class="px-4 py-3">
                                     @if ($courier->is_available)
                                         <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[9px] font-bold text-emerald-700">Tersedia</span>

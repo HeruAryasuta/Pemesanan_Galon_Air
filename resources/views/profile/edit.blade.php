@@ -51,7 +51,7 @@
                     <div>
                         <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#4162a5]">Informasi pribadi</p>
                         <h2 id="profile-information-title" class="mt-1 text-sm font-bold text-[#202a3b]">Profil Anda</h2>
-                        <p class="mt-1 text-[10px] text-slate-500">Perbarui nama dan alamat email akun.</p>
+                        <p class="mt-1 text-[10px] text-slate-500">Perbarui nama, email, dan nomor telepon akun.</p>
                     </div>
 
                     <form method="POST" action="{{ route('profile.update') }}" class="mt-4 space-y-3">
@@ -61,6 +61,12 @@
                             <label for="name" class="mb-1 block text-[10px] font-semibold text-slate-700">Nama lengkap</label>
                             <input id="name" name="name" type="text" value="{{ old('name', $user->name) }}" required autocomplete="name" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs text-slate-700 focus:border-[#31569e] focus:ring-[#31569e]">
                             <x-input-error :messages="$errors->get('name')" class="mt-1 text-[10px] text-rose-600" />
+                        </div>
+                        <div>
+                            <label for="phone" class="mb-1 block text-[10px] font-semibold text-slate-700">Nomor telepon</label>
+                            <input id="phone" name="phone" type="tel" inputmode="numeric" pattern="08[1-9][0-9]{7,10}" maxlength="13" value="{{ old('phone', $user->phone) }}" @required($user->role === 'customer') autocomplete="tel" aria-describedby="profile-phone-format" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs text-slate-700 focus:border-[#31569e] focus:ring-[#31569e]" placeholder="081234567890">
+                            <p id="profile-phone-format" class="mt-1 text-[9px] text-slate-500">Format HP Indonesia: 10–13 digit, diawali 08.</p>
+                            <x-input-error :messages="$errors->get('phone')" class="mt-1 text-[10px] text-rose-600" />
                         </div>
                         <div>
                             <label for="email" class="mb-1 block text-[10px] font-semibold text-slate-700">Email</label>

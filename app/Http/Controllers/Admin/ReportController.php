@@ -43,7 +43,8 @@ class ReportController extends Controller
         $toUtc = $to->utc();
         $ordersInPeriod = Order::query()->whereBetween('ordered_at', [$fromUtc, $toUtc]);
 
-        $totalRevenue = (clone $ordersInPeriod)
+        $totalRevenue = Order::query()
+            ->whereBetween('paid_at', [$fromUtc, $toUtc])
             ->where('payment_status', 'paid')
             ->where('status', '!=', 'cancelled')
             ->sum('total_price');

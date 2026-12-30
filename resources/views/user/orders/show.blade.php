@@ -4,8 +4,14 @@
 
 @section('content')
     @php($cartCount = array_sum(session('cart', [])))
+    @php($pendingOrderStatus = $order->payment_method === 'bank_transfer'
+        ? [
+            'label' => $order->payment_status === 'pending_verification' ? 'Menunggu verifikasi pembayaran' : 'Menunggu pembayaran',
+            'description' => 'Pesanan transfer akan dikonfirmasi otomatis setelah pembayaran disetujui admin.',
+        ]
+        : ['label' => 'Menunggu konfirmasi', 'description' => 'Pesanan Anda sudah diterima dan menunggu konfirmasi dari toko.'])
     @php($orderStatuses = [
-        'pending' => ['label' => 'Menunggu konfirmasi', 'description' => 'Pesanan Anda sudah diterima dan menunggu konfirmasi dari toko.'],
+        'pending' => $pendingOrderStatus,
         'confirmed' => ['label' => 'Pesanan dikonfirmasi', 'description' => 'Pesanan Anda sudah dikonfirmasi dan sedang disiapkan.'],
         'processing' => ['label' => 'Dalam pengantaran', 'description' => 'Pesanan Anda sedang dalam proses pengantaran.'],
         'delivered' => ['label' => 'Pesanan selesai', 'description' => 'Pesanan telah selesai diantarkan. Terima kasih telah berbelanja.'],
@@ -46,7 +52,10 @@
                         <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-[#172033] sm:text-3xl">Pesanan #{{ $order->id }}</h1>
                         <p class="mt-1 text-xs text-slate-500">Dibuat {{ ($order->ordered_at ?? $order->created_at)->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}</p>
                     </div>
-                    <span class="rounded-full px-3 py-1.5 text-[10px] font-bold {{ $statusBadgeClass }}">{{ $currentOrderStatus['label'] }}</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="{{ route('user.orders.invoice', $order) }}" target="_blank" rel="noopener" class="inline-flex min-h-8 items-center rounded-lg border border-[#dce4f5] bg-white px-3 py-1.5 text-[10px] font-bold text-[#31569e] hover:bg-[#edf2ff]">Buka faktur</a>
+                        <span class="rounded-full px-3 py-1.5 text-[10px] font-bold {{ $statusBadgeClass }}">{{ $currentOrderStatus['label'] }}</span>
+                    </div>
                 </div>
                 @if (in_array($order->status, ['pending', 'confirmed'], true) && in_array($order->delivery?->status, ['pending', 'assigned'], true) && $order->delivery?->routeStop?->route?->status !== 'in_progress')
                     <form method="POST" action="{{ route('user.orders.cancel', $order) }}" class="mt-4 rounded-xl border border-rose-100 bg-rose-50 p-3" onsubmit="return confirm('Yakin ingin membatalkan pesanan ini? Stok akan dikembalikan.');">
@@ -123,6 +132,9 @@
                 @if ($order->delivery?->routeStop?->eta && $order->delivery->status !== 'delivered')
                     <p class="mt-3 text-[10px] text-slate-600">Perkiraan tiba: <span class="font-bold text-[#202a3b]">{{ $order->delivery->routeStop->eta->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}</span></p>
                 @endif
+                @if ($order->delivery?->routeStop?->route?->route_date)
+                    <p class="mt-3 text-[10px] text-slate-600">Tanggal pengiriman: <span class="font-bold text-[#202a3b]">{{ $order->delivery->routeStop->route->route_date->timezone(config('app.display_timezone'))->format('d M Y') }}</span></p>
+                @endif
                 @if ($order->delivery?->delivered_at)
                     <p class="mt-3 text-[10px] text-slate-600">Selesai diantar: <span class="font-bold text-[#202a3b]">{{ $order->delivery->delivered_at->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}</span></p>
                 @endif
@@ -164,20 +176,55 @@
                     </div>
                 </section>
 
+                @if ($order->split_at)
+                    <section class="mb-4 rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-[0_4px_14px_rgba(29,48,99,0.04)] sm:p-5" aria-labelledby="shipment-parts-title">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <h2 id="shipment-parts-title" class="text-sm font-bold text-[#202a3b]">Status bagian pengiriman</h2>
+                                <p class="mt-1 text-[10px] leading-5 text-slate-500">Pesanan dan faktur tetap satu; bagian barang dikirim terpisah.</p>
+                            </div>
+                            <a href="{{ route('user.orders.invoice', $order) }}" target="_blank" rel="noopener" class="text-[10px] font-bold text-[#31569e] hover:underline">Buka faktur utama</a>
+                        </div>
+                        <ol class="mt-3 divide-y divide-[#edf0f7]">
+                            @foreach ($order->deliveries as $part)
+                                <li class="py-3 first:pt-0 last:pb-0">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="text-[11px] font-bold text-[#202a3b]">Bagian {{ $part->shipment_number }} dari {{ $order->deliveries->count() }}</span>
+                                        <span class="text-[10px] font-semibold {{ $part->status === 'delivered' ? 'text-emerald-700' : ($part->status === 'failed' ? 'text-rose-700' : 'text-amber-700') }}">{{ ['pending' => 'Menunggu penjadwalan', 'assigned' => 'Kurir ditugaskan', 'in_transit' => 'Dalam pengantaran', 'delivered' => 'Selesai diterima', 'failed' => 'Dibatalkan'][$part->status] ?? $part->status }}</span>
+                                    </div>
+                                    @if ($part->courier)
+                                        <p class="mt-1 text-[10px] text-slate-600">Kurir: {{ $part->courier->name }}{{ $part->courier->phone ? ' · '.$part->courier->phone : '' }}</p>
+                                    @endif
+                                    <p class="mt-1 text-[10px] text-slate-500">{{ $part->items->map(fn ($item) => $item->orderItem->product->name.' × '.$item->quantity)->implode(', ') }}</p>
+                                </li>
+                            @endforeach
+                        </ol>
+                        @if ($order->payment_method === 'cod')
+                            <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-5 text-amber-800">Tagihan COD berlaku satu kali untuk seluruh faktur. Pembayaran dicatat setelah seluruh bagian pengiriman selesai.</p>
+                        @endif
+                    </section>
+                @endif
+
                 <aside class="space-y-4">
                     <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-[0_4px_14px_rgba(29,48,99,0.04)]" aria-labelledby="delivery-address-title">
                         <h2 id="delivery-address-title" class="text-xs font-bold text-[#202a3b]">Alamat pengantaran</h2>
                         <p class="mt-2 text-[11px] font-semibold text-slate-700">{{ $order->delivery_address_label ?: 'Alamat pengantaran' }}</p>
+                        @if ($order->delivery_recipient_name)
+                            <p class="mt-1 text-[10px] text-slate-600">Penerima: {{ $order->delivery_recipient_name }}</p>
+                        @endif
+                        @if ($order->delivery_house_number)
+                            <p class="mt-1 text-[10px] text-slate-600">Nomor rumah: {{ $order->delivery_house_number }}</p>
+                        @endif
                         <p class="mt-1 text-[10px] leading-5 text-slate-600">{{ $order->delivery_address }}</p>
                         @if ($order->delivery_service_zone_name)
-                            <p class="mt-1 text-[10px] font-semibold text-[#31569e]">{{ $order->delivery_service_zone_name }} · {{ $order->delivery_service_zone_area }}</p>
+                            <p class="mt-1 text-[10px] font-semibold text-[#31569e]">{{ $order->delivery_service_zone_name }}{{ $order->delivery_service_zone_area ? ' - Kecamatan '.$order->delivery_service_zone_area : ' - Kecamatan belum terdeteksi' }}</p>
                         @endif
                     </section>
 
                     <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-[0_4px_14px_rgba(29,48,99,0.04)]" aria-labelledby="payment-method-title">
                         <h2 id="payment-method-title" class="text-xs font-bold text-[#202a3b]">Metode pembayaran</h2>
-                        <p class="mt-2 text-[11px] font-semibold text-slate-700">{{ $order->payment_method === 'cod' ? 'COD — Bayar saat diterima' : 'Transfer bank' }}</p>
-                        @php($paymentStatusLabels = ['unpaid' => 'Belum dibayar', 'pending_verification' => 'Menunggu verifikasi admin', 'rejected' => 'Bukti ditolak — unggah ulang bukti', 'paid' => 'Pembayaran terverifikasi', 'cancelled' => 'Pesanan dibatalkan'])
+                        <p class="mt-2 text-[11px] font-semibold text-slate-700">{{ $order->payment_method === 'cod' ? 'COD — Bayar saat diterima' : 'Transfer manual' }}</p>
+                        @php($paymentStatusLabels = ['unpaid' => 'Belum dibayar', 'pending_verification' => 'Menunggu verifikasi admin', 'rejected' => 'Bukti ditolak — unggah ulang bukti', 'paid' => 'Lunas', 'cancelled' => 'Pesanan dibatalkan'])
                         <p class="mt-1 text-[10px] font-semibold {{ $order->payment_status === 'paid' ? 'text-emerald-700' : ($order->payment_status === 'rejected' ? 'text-rose-700' : 'text-amber-700') }}">{{ $paymentStatusLabels[$order->payment_status] ?? $order->payment_status }}</p>
                         @if ($order->refund_status === 'pending')
                             <p class="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] leading-5 text-amber-800">Pengembalian dana menunggu diproses admin.</p>
@@ -187,10 +234,13 @@
                         @if ($order->payment_method === 'bank_transfer')
                             @php($bankTransfer = config('payments.bank_transfer'))
                             @if (filled($bankTransfer['bank_name']) && filled($bankTransfer['account_name']) && filled($bankTransfer['account_number']))
+                                @php($maskedAccountName = collect(preg_split('/\s+/', trim((string) $bankTransfer['account_name'])))->filter()->map(fn ($part) => mb_substr($part, 0, 1).'***')->implode(' '))
                                 <div class="mt-3 rounded-lg bg-slate-50 p-3 text-[10px] leading-5 text-slate-600">
-                                    <p class="font-bold text-[#202a3b]">Rekening tujuan</p>
-                                    <p>{{ $bankTransfer['bank_name'] }} · {{ $bankTransfer['account_number'] }}</p>
-                                    <p>a.n. {{ $bankTransfer['account_name'] }}</p>
+                                    <p class="font-bold text-[#202a3b]">Tujuan pembayaran</p>
+                                    <p>ShopeePay · {{ $bankTransfer['account_number'] }}</p>
+                                    <p>DANA · {{ $bankTransfer['account_number'] }}</p>
+                                    <p>GoPay · {{ $bankTransfer['account_number'] }}</p>
+                                    <p>a.n. {{ $maskedAccountName }}</p>
                                 </div>
                             @endif
                             @if ($order->payment_review_note)

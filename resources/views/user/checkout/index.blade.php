@@ -4,7 +4,8 @@
 
 @section('content')
     @php($cartCount = array_sum($cart))
-    @php($subtotal = $products->sum(fn ($product) => $product->price * $cart[$product->id]))
+    @php($defaultAddress = $addresses->firstWhere('is_primary', true) ?? $addresses->first())
+    @php($selectedAddress = old('address_id') === 'new' ? null : ($addresses->firstWhere('id', old('address_id')) ?? $defaultAddress))
     <div class="flex min-h-screen flex-col bg-[#f8f9ff]">
         <header class="bg-[#f8f9ff]">
             <nav class="mx-auto flex min-h-[53px] max-w-7xl flex-wrap items-center justify-between gap-x-4 px-3 py-1 sm:px-5 lg:flex-nowrap lg:px-8 lg:py-0" aria-label="Navigasi utama">
@@ -27,8 +28,12 @@
                 <a href="{{ route('user.cart.index') }}" class="text-[10px] font-bold text-[#31569e] hover:text-[#09296d]">← Kembali ke keranjang</a>
                 <p class="mt-4 text-[10px] font-bold uppercase tracking-[0.14em] text-[#4162a5]">Satu langkah lagi</p>
                 <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-[#172033] sm:text-3xl">Checkout</h1>
-                <p class="mt-1 text-xs text-slate-500">Pilih alamat pengantaran dan periksa kembali pesanan Anda.</p>
+                <p class="mt-1 text-xs text-slate-500">Pesanan COD dikonfirmasi otomatis. Pesanan transfer dikonfirmasi setelah pembayaran diverifikasi.</p>
             </div>
+
+            @if ($deliveryHoliday)
+                <p class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900" role="status">Pengiriman sedang libur. Pesanan baru sementara tidak dapat dibuat. Keranjang Anda tetap tersimpan.</p>
+            @endif
 
             @if (session('success') || session('error') || $errors->any())
                 <div class="mb-5" role="status" aria-live="polite">
@@ -50,6 +55,7 @@
                 data-shipping-quote-url="{{ route('user.checkout.shipping-quote') }}"
                 data-order-subtotal="{{ $subtotal }}"
                 data-order-discount="{{ $discountAmount }}"
+                data-delivery-holiday="{{ $deliveryHoliday ? 'true' : 'false' }}"
                 x-data="{ addressMode: '{{ $addresses->isEmpty() || old('address_id') === 'new' ? 'new' : 'saved' }}' }"
             >
                 @csrf
@@ -74,6 +80,8 @@
                                                 value="{{ $address->id }}"
                                                 data-address-latitude="{{ $address->latitude }}"
                                                 data-address-longitude="{{ $address->longitude }}"
+                                                data-address-house-number="{{ $address->house_number }}"
+                                                data-address-recipient-name="{{ $address->recipient_name }}"
                                                 required
                                                 @checked((string) old('address_id', $addresses->firstWhere('is_primary', true)?->id ?? $addresses->first()->id) === (string) $address->id)
                                                 @change="addressMode = 'saved'"
@@ -89,22 +97,17 @@
                                                 <span class="mt-1 block text-[11px] leading-5 text-slate-600">{{ $address->full_address }}</span>
                                                 @if ($address->serviceZone)
                                                     <span class="mt-1 block text-[10px] font-semibold text-[#4162a5]">
-                                                        Wilayah: {{ $address->serviceZone->name }} · {{ $address->serviceZone->area_description }}
+                                                        Wilayah: {{ $address->serviceZone->name }} - {{ $address->suggested_detected_area ? 'Kecamatan '.$address->suggested_detected_area : 'Kecamatan belum terdeteksi' }}
                                                     </span>
                                                 @endif
+                                                @unless ($address->serviceZone)
+                                                    <span class="mt-1 block text-[10px] font-semibold text-[#4162a5]">
+                                                        Wilayah: {{ $address->suggested_service_zone?->name ?? 'Belum terdeteksi' }}{{ $address->suggested_detected_area ? ' - Kecamatan '.$address->suggested_detected_area : '; perbarui titik pada menu Alamat Saya' }}
+                                                    </span>
+                                                @endunless
                                             </span>
                                         </label>
                                         @unless ($address->serviceZone)
-                                            <div class="ml-7 mt-2">
-                                                <label for="checkout-address-zone-{{ $address->id }}" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran</label>
-                                                <select id="checkout-address-zone-{{ $address->id }}" name="service_zone_ids[{{ $address->id }}]" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
-                                                    <option value="">Pilih wilayah sesuai kecamatan</option>
-                                                    @foreach ($serviceZones as $zone)
-                                                        <option value="{{ $zone->id }}" @selected((string) old('service_zone_ids.'.$address->id, $address->suggested_service_zone_id) === (string) $zone->id)>{{ $zone->name }} · {{ $zone->area_description }}</option>
-                                                    @endforeach
-                                                </select>
-                                                @error('service_zone_ids.'.$address->id)<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
-                                            </div>
                                         @endunless
                                     </div>
                                 @endforeach
@@ -128,50 +131,60 @@
                                 >
                                 <span>
                                     <span class="block text-xs font-bold text-[#202a3b]">Alamat baru untuk pesanan ini</span>
-                                    <span class="mt-1 block text-[10px] leading-4 text-slate-500">Alamat ini hanya disimpan ke daftar alamat jika Anda memilih opsi simpan.</span>
+                                    <span class="mt-1 block text-[10px] leading-4 text-slate-500">Alamat ini akan otomatis disimpan agar dapat dipilih pada checkout berikutnya.</span>
                                 </span>
                             </label>
                             <fieldset class="mt-3 space-y-3" x-bind:disabled="addressMode !== 'new'">
                                 <div>
-                                    <label for="new-address-label" class="mb-1 block text-[10px] font-semibold text-slate-700">Label alamat <span class="font-normal text-slate-500">(opsional)</span></label>
-                                    <input id="new-address-label" name="label" type="text" value="{{ old('label') }}" maxlength="100" placeholder="Contoh: Rumah" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                    <label for="new-address-label" class="mb-1 block text-[10px] font-semibold text-slate-700">Label alamat</label>
+                                    <p class="mb-1 text-[9px] leading-4 text-slate-500">Terisi otomatis dari lokasi pada peta. Anda dapat menggantinya, misalnya Rumah atau Kantor.</p>
+                                    <input id="new-address-label" name="label" type="text" value="{{ old('label') }}" maxlength="100" required x-bind:required="addressMode === 'new'" placeholder="Contoh: Rumah atau Kantor" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                    @error('label')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
                                 </div>
                                 <div>
                                     <label for="new-full-address" class="mb-1 block text-[10px] font-semibold text-slate-700">Alamat lengkap</label>
-                                    <textarea id="new-full-address" name="full_address" rows="3" maxlength="1000" x-bind:required="addressMode === 'new'" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]" placeholder="Jalan, nomor rumah, RT/RW, kelurahan, dan patokan">{{ old('full_address') }}</textarea>
+                                    <p id="checkout-address-help" class="mb-1 text-[9px] leading-4 text-slate-500">Alamat ini diisi otomatis dari lokasi dan tidak dapat diedit. Gunakan peta untuk memperbarui titik jika hasilnya tidak sesuai.</p>
+                                    <textarea id="new-full-address" name="full_address" rows="3" maxlength="1000" aria-describedby="checkout-address-help" readonly x-bind:required="addressMode === 'new'" class="w-full rounded-lg border-[#e0e6f3] bg-slate-50 px-3 py-2 text-xs text-slate-600 focus:border-[#31569e] focus:ring-[#31569e] read-only:cursor-not-allowed" placeholder="Tekan Gunakan lokasi saya atau pilih titik pada peta">{{ old('full_address') }}</textarea>
                                 </div>
                                 <div>
-                                    <label for="checkout-new-service-zone" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran</label>
-                                    <select id="checkout-new-service-zone" name="service_zone_id" x-bind:required="addressMode === 'new'" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
-                                        <option value="">Pilih wilayah sesuai kecamatan</option>
-                                        @foreach ($serviceZones as $zone)
-                                            <option value="{{ $zone->id }}" @selected((string) old('service_zone_id') === (string) $zone->id)>{{ $zone->name }} · {{ $zone->area_description }}</option>
-                                        @endforeach
-                                    </select>
+                                    <label for="checkout-new-service-zone" class="mb-1 block text-[10px] font-semibold text-slate-700">Wilayah pengantaran (terdeteksi otomatis)</label>
+                                    <input id="checkout-new-service-zone" type="text" value="{{ old('service_zone_id') ? 'Wilayah terdeteksi' : 'Pilih titik pada peta untuk mendeteksi wilayah' }}" data-detected-area readonly class="w-full rounded-lg border-[#e0e6f3] bg-slate-50 px-3 py-2 text-xs text-slate-600 read-only:cursor-not-allowed">
+                                    <input type="hidden" name="service_zone_id" value="{{ old('service_zone_id') }}">
+                                    <input type="hidden" name="detected_area" value="{{ old('detected_area') }}" data-detected-area-value>
                                     @error('service_zone_id')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
                                 </div>
                                 <x-address-location-picker
                                     id="checkout-new"
+                                    :auto-label="true"
                                     :latitude="old('latitude')"
                                     :longitude="old('longitude')"
                                     :required="true"
                                 />
                                 <label class="flex cursor-pointer items-center gap-2 text-[10px] font-medium text-slate-600">
                                     <input type="checkbox" name="is_primary" value="1" @checked(old('is_primary')) class="h-4 w-4 rounded border-slate-300 text-[#12377f] focus:ring-[#31569e]">
-                                    Jadikan alamat utama jika disimpan
-                                </label>
-                                <label class="flex cursor-pointer items-center gap-2 text-[10px] font-medium text-slate-600">
-                                    <input type="checkbox" name="save_address" value="1" @checked(old('save_address')) class="h-4 w-4 rounded border-slate-300 text-[#12377f] focus:ring-[#31569e]">
-                                    Simpan alamat ini untuk pesanan berikutnya
+                                    Jadikan alamat utama
                                 </label>
                             </fieldset>
                         </details>
+
+                        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label for="checkout-house-number" class="mb-1 block text-[10px] font-semibold text-slate-700">Nomor rumah</label>
+                                <input id="checkout-house-number" name="house_number" type="text" value="{{ old('house_number', $selectedAddress?->house_number) }}" maxlength="50" required placeholder="Contoh: 12A" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                @error('house_number')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
+                            </div>
+                            <div>
+                                <label for="checkout-recipient-name" class="mb-1 block text-[10px] font-semibold text-slate-700">Nama penerima</label>
+                                <input id="checkout-recipient-name" name="recipient_name" type="text" value="{{ old('recipient_name', $selectedAddress?->recipient_name) }}" maxlength="255" required autocomplete="name" placeholder="Nama orang yang menerima pesanan" class="w-full rounded-lg border-[#e0e6f3] px-3 py-2 text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                @error('recipient_name')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
+                            </div>
+                        </div>
                     </section>
 
                     <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-[0_4px_14px_rgba(29,48,99,0.04)] sm:p-5" aria-labelledby="payment-method-title">
                         <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-[#4162a5]">Pembayaran</p>
                         <h2 id="payment-method-title" class="mt-1 text-sm font-bold text-[#202a3b]">Metode pembayaran</h2>
-                        <label for="payment-method-cod" class="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-[#31569e] bg-[#f4f7ff] p-3">
+                        <label for="payment-method-cod" class="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-[#e0e6f3] p-3 transition hover:border-[#31569e] hover:bg-[#f8faff] has-[:checked]:border-[#31569e] has-[:checked]:bg-[#f4f7ff]">
                             <input
                                 id="payment-method-cod"
                                 type="radio"
@@ -188,7 +201,7 @@
                             </span>
                         </label>
                         @if ($bankTransferConfigured)
-                            <label for="payment-method-transfer" class="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-[#e0e6f3] p-3 transition hover:border-[#31569e] hover:bg-[#f8faff]">
+                            <label for="payment-method-transfer" class="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-[#e0e6f3] p-3 transition hover:border-[#31569e] hover:bg-[#f8faff] has-[:checked]:border-[#31569e] has-[:checked]:bg-[#f4f7ff]">
                                 <input
                                     id="payment-method-transfer"
                                     type="radio"
@@ -199,17 +212,20 @@
                                     class="mt-0.5 h-4 w-4 border-slate-300 text-[#12377f] focus:ring-[#31569e]"
                                 >
                                 <span>
-                                    <span class="block text-xs font-bold text-[#202a3b]">Transfer bank</span>
-                                    <span class="mt-1 block text-[11px] leading-5 text-slate-600">Transfer sesuai total pesanan dan unggah bukti dalam {{ (int) config('payments.bank_transfer.deadline_hours', 24) }} jam.</span>
+                                    <span class="block text-xs font-bold text-[#202a3b]">Transfer ke e-wallet</span>
+                                    <span class="mt-1 block text-[11px] leading-5 text-slate-600">Bayar sesuai total pesanan ke tujuan di bawah dan unggah bukti dalam {{ (int) config('payments.bank_transfer.deadline_hours', 24) }} jam.</span>
                                 </span>
                             </label>
                             <div class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-5 text-slate-600">
-                                <p class="font-bold text-[#202a3b]">Rekening tujuan</p>
-                                <p>{{ $bankTransfer['bank_name'] }} · {{ $bankTransfer['account_number'] }}</p>
-                                <p>a.n. {{ $bankTransfer['account_name'] }}</p>
+                                @php($maskedAccountName = collect(preg_split('/\s+/', trim((string) $bankTransfer['account_name'])))->filter()->map(fn ($part) => mb_substr($part, 0, 1).'***')->implode(' '))
+                                <p class="font-bold text-[#202a3b]">Tujuan pembayaran</p>
+                                <p>ShopeePay · {{ $bankTransfer['account_number'] }}</p>
+                                <p>DANA · {{ $bankTransfer['account_number'] }}</p>
+                                <p>GoPay · {{ $bankTransfer['account_number'] }}</p>
+                                <p>a.n. {{ $maskedAccountName }}</p>
                             </div>
                         @else
-                            <p class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-5 text-slate-500">Pembayaran transfer belum tersedia. Silakan hubungi admin untuk informasi pembayaran.</p>
+                            <p class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-5 text-slate-500">Pembayaran transfer belum dikonfigurasi. Admin perlu mengisi rekening bank atau e-wallet tujuan.</p>
                         @endif
                     </section>
 
@@ -224,11 +240,32 @@
                     <h2 id="checkout-summary-title" class="text-sm font-bold text-[#202a3b]">Ringkasan pesanan</h2>
                     <div class="mt-4 max-h-64 space-y-3 overflow-y-auto border-b border-[#edf0f7] pb-4">
                         @foreach ($products as $product)
+                            @php($quantity = (int) $cart[$product->id])
+                            @php($unitPrice = $product->unitPriceForQuantity($quantity))
                             <div class="flex items-start justify-between gap-3 text-[11px]">
-                                <span class="min-w-0 text-slate-600">{{ $product->name }} <span class="whitespace-nowrap">× {{ $cart[$product->id] }}</span></span>
-                                <span class="shrink-0 font-semibold text-[#202a3b]">Rp{{ number_format($product->price * $cart[$product->id], 0, ',', '.') }}</span>
+                                <span class="min-w-0 text-slate-600">
+                                    {{ $product->name }} <span class="whitespace-nowrap">× {{ $quantity }}</span>
+                                    @if ($product->usesGallonPricing())
+                                        <span class="mt-1 block text-[9px] font-semibold {{ $product->pricingTierForQuantity($quantity) === 'wholesale' ? 'text-emerald-700' : 'text-slate-500' }}">
+                                            {{ $product->pricingTierForQuantity($quantity) === 'wholesale' ? 'Harga grosir · hemat 10%' : 'Harga eceran · 50–99 '.$product->unit }} · Rp{{ number_format($unitPrice, 0, ',', '.') }} / {{ $product->unit }}
+                                        </span>
+                                    @endif
+                                </span>
+                                <span class="shrink-0 font-semibold text-[#202a3b]">Rp{{ number_format($unitPrice * $quantity, 0, ',', '.') }}</span>
                             </div>
                         @endforeach
+                    </div>
+                    <div class="mt-4 rounded-xl border border-[#e5ebf8] bg-[#f8faff] p-3">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <p class="text-[9px] font-semibold text-slate-500">Muatan pesanan</p>
+                                <p class="mt-1 text-xs font-extrabold text-[#202a3b]"><span data-checkout-load-points>{{ number_format($cartLoadPoints, 2, ',', '.') }}</span> poin muatan</p>
+                            </div>
+                            <span data-checkout-capacity-badge class="rounded-full px-2.5 py-1 text-[9px] font-bold {{ $cartCapacityStatus['status'] === 'hijau' ? 'bg-emerald-50 text-emerald-700' : ($cartCapacityStatus['status'] === 'kuning' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-700') }}">
+                                {{ ucfirst($cartCapacityStatus['status']) }} · {{ number_format($cartCapacityStatus['percentage'], 2, ',', '.') }}%
+                            </span>
+                        </div>
+                        <p data-checkout-capacity-label class="mt-2 text-[9px] leading-4 text-slate-500">{{ $cartCapacityStatus['label'] }} · Kapasitas terbesar {{ number_format($cartCapacityStatus['capacity'], 0, ',', '.') }} poin.</p>
                     </div>
                     <div class="space-y-3 border-t border-[#edf0f7] py-4 text-[11px]">
                         <div class="flex items-center justify-between gap-3">
@@ -241,15 +278,11 @@
                                 <span data-checkout-discount class="font-semibold">−Rp{{ number_format($discountAmount, 0, ',', '.') }}</span>
                             </div>
                         @endif
-                        <p class="text-[10px] leading-5 text-slate-500">
-                            @if ($firstPurchaseDiscountAvailable)
-                                Promo hanya untuk subtotal produk. Hak diskon baru terpakai setelah pesanan selesai diantar; jika pesanan ini dibatalkan, hak promo kembali.
-                            @elseif ($hasUncompletedOrder)
-                                Hak promo ditahan selama ada pesanan yang belum selesai. Jika pesanan dibatalkan, hak promo kembali; setelah pesanan selesai diantar, promo dianggap telah digunakan.
-                            @elseif ($hasCompletedPurchase)
-                                Promo pembelian pertama sudah digunakan setelah pesanan sebelumnya selesai diantar.
-                            @endif
-                        </p>
+                        @if ($firstPurchaseDiscountAvailable && $discountAmount > 0)
+                            <p class="text-[10px] leading-5 text-slate-500">Promo pembelian pertama hanya diterapkan pada produk tanpa harga grosir; diskon tidak ditumpuk pada item grosir. Hak promo baru terpakai setelah pesanan selesai diantar.</p>
+                        @elseif ($firstPurchaseDiscountAvailable && $discountEligibleSubtotal === 0)
+                            <p class="text-[10px] leading-5 text-slate-500">Pesanan ini menggunakan harga grosir; promo pembelian pertama tidak ditumpuk.</p>
+                        @endif
                         <div class="flex items-center justify-between gap-3">
                             <span class="font-semibold text-slate-600">Biaya pengantaran</span>
                             <span data-checkout-delivery-fee class="font-semibold text-[#202a3b]">Hitung...</span>
@@ -262,10 +295,10 @@
                     <p data-checkout-shipping-status class="mt-2 text-[10px] leading-5 text-slate-500" role="status" aria-live="polite">Ongkir dihitung berdasarkan jarak pulang-pergi dan kelas kendaraan yang sesuai dengan muatan.</p>
 
                     @if ($cartHasUnavailableItems)
-                        <p class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-4 text-amber-800" role="status">Ada produk yang stoknya tidak mencukupi atau sudah tidak tersedia. Periksa kembali keranjang Anda.</p>
+                        <p class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-4 text-amber-800" role="status">Ada produk yang jumlahnya belum memenuhi minimum pemesanan, stok tidak cukup, atau sudah tidak tersedia. Periksa kembali keranjang Anda.</p>
                         <a href="{{ route('user.cart.index') }}" class="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-[#dce4f5] px-4 py-2 text-xs font-bold text-[#31569e] hover:bg-[#edf2ff]">Periksa keranjang</a>
                     @else
-                        <button type="submit" data-checkout-submit disabled class="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[#12377f] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#09296d] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Buat pesanan</button>
+                        <button type="submit" data-checkout-submit disabled @disabled($deliveryHoliday) class="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[#12377f] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#09296d] focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Buat pesanan</button>
                     @endif
                     <p class="mt-3 text-center text-[9px] leading-4 text-slate-500">Pesanan akan tercatat dengan status menunggu konfirmasi.</p>
                 </aside>

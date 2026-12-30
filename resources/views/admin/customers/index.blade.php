@@ -14,9 +14,18 @@
             <label for="customer-search" class="sr-only">Cari nama, email, atau nomor telepon</label>
             <input id="customer-search" type="search" name="search" value="{{ request('search') }}" placeholder="Cari nama, email, atau nomor telepon pelanggan..." class="w-full rounded-lg border-[#dce4f5] text-xs focus:border-[#31569e] focus:ring-[#31569e]">
         </div>
+        <div class="sm:w-64">
+            <label for="customer-zone" class="sr-only">Filter wilayah</label>
+            <select id="customer-zone" name="service_zone_id" class="w-full rounded-lg border-[#dce4f5] text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                <option value="">Semua wilayah</option>
+                @foreach ($serviceZones as $zone)
+                    <option value="{{ $zone->id }}" @selected((string) request('service_zone_id') === (string) $zone->id)>{{ $zone->region_label }}</option>
+                @endforeach
+            </select>
+        </div>
         <div class="flex gap-2">
             <button class="min-h-9 rounded-lg bg-[#12377f] px-4 text-xs font-bold text-white hover:bg-[#09296d]">Cari pelanggan</button>
-            @if (request()->filled('search'))
+            @if (request()->filled('search') || request()->filled('service_zone_id'))
                 <a href="{{ route('admin.customers.index') }}" class="inline-flex min-h-9 items-center rounded-lg border border-[#dce4f5] px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">Reset</a>
             @endif
         </div>
@@ -38,6 +47,7 @@
                         <tr>
                             <th scope="col" class="px-4 py-3">Pelanggan</th>
                             <th scope="col" class="px-4 py-3">Nomor telepon</th>
+                            <th scope="col" class="px-4 py-3">Wilayah</th>
                             <th scope="col" class="px-4 py-3 text-right">Jumlah pesanan</th>
                             <th scope="col" class="px-4 py-3">Terdaftar</th>
                             <th scope="col" class="px-4 py-3 text-right">Aksi</th>
@@ -51,6 +61,10 @@
                                     <p class="mt-1 text-[10px] text-slate-500">{{ $customer->email }}</p>
                                 </td>
                                 <td class="px-4 py-3 text-slate-600">{{ $customer->phone ?: 'Belum diisi' }}</td>
+                                <td class="px-4 py-3 text-slate-600">
+                                    @php($primaryAddress = $customer->addresses->first())
+                                    {{ $primaryAddress?->serviceZone?->region_label ?: 'Belum ditetapkan' }}
+                                </td>
                                 <td class="px-4 py-3 text-right font-semibold text-slate-700">{{ $customer->orders_count }}</td>
                                 <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $customer->created_at->timezone(config('app.display_timezone'))->format('d M Y') }}</td>
                                 <td class="px-4 py-3 text-right">

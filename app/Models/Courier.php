@@ -12,6 +12,7 @@ class Courier extends Model
         'phone',
         'nik',
         'vehicle_type',
+        'vehicle_id',
         'service_zone_id',
         'is_available',
     ];
@@ -22,6 +23,7 @@ class Courier extends Model
             'is_available' => 'boolean',
             'nik' => 'encrypted',
             'service_zone_id' => 'integer',
+            'vehicle_id' => 'integer',
         ];
     }
 
@@ -43,5 +45,10 @@ class Courier extends Model
     public function serviceZone()
     {
         return $this->belongsTo(ServiceZone::class);
+    }
+
+    public function vehicle()
+    {
+        return $this->belongsTo(Vehicle::class);
     }
 }

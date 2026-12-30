@@ -67,6 +67,29 @@
     background: #12377f;
 }
 
+.route-direction-arrow-icon {
+    background: transparent;
+    border: 0;
+}
+
+.route-direction-arrow {
+    align-items: center;
+    background: #fff;
+    border: 2px solid var(--route-direction-color, #12377f);
+    border-radius: 9999px;
+    box-shadow: 0 1px 5px rgb(15 23 42 / 35%);
+    display: flex;
+    height: 26px;
+    justify-content: center;
+    width: 26px;
+}
+
+.route-direction-arrow svg {
+    fill: var(--route-direction-color, #12377f);
+    height: 16px;
+    width: 16px;
+}
+
 .address-map-marker {
     background: transparent;
     border: 0;

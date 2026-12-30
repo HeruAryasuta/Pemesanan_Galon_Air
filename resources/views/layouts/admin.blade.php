@@ -19,7 +19,16 @@
                 ['route' => 'admin.dashboard', 'label' => 'Dashboard', 'url' => route('admin.dashboard')],
                 ['route' => 'admin.orders.*', 'label' => 'Pesanan', 'url' => route('admin.orders.index')],
                 ['route' => 'admin.payments.*', 'label' => 'Pembayaran', 'url' => route('admin.payments.index')],
+                ['route' => 'admin.payment-reconciliation.*', 'label' => 'Rekonsiliasi', 'url' => route('admin.payment-reconciliation.index')],
                 ['route' => 'admin.products.*', 'label' => 'Produk', 'url' => route('admin.products.index')],
+                ['route' => 'admin.product-units.*', 'label' => 'Master Satuan', 'url' => route('admin.product-units.index')],
+                ['route' => 'admin.stock-receipts.*', 'label' => 'Barang Masuk', 'url' => route('admin.stock-receipts.index')],
+                ['route' => 'admin.stock-movements.*', 'label' => 'Kartu Stok', 'url' => route('admin.stock-movements.index')],
+                ['route' => 'admin.stock-dispositions.*', 'label' => 'Barang Rusak/Retur', 'url' => route('admin.stock-dispositions.create')],
+                ['route' => 'admin.stock-opnames.*', 'label' => 'Stock Opname', 'url' => route('admin.stock-opnames.index')],
+                ['route' => 'admin.suppliers.*', 'label' => 'Pemasok', 'url' => route('admin.suppliers.index')],
+                ['route' => 'admin.vehicles.*', 'label' => 'Master Kendaraan', 'url' => route('admin.vehicles.index')],
+                ['route' => 'admin.service-zones.*', 'label' => 'Master Wilayah', 'url' => route('admin.service-zones.index')],
                 ['route' => 'admin.customers.*', 'label' => 'Pelanggan', 'url' => route('admin.customers.index')],
                 ['route' => 'admin.couriers.*', 'label' => 'Kurir', 'url' => route('admin.couriers.index')],
                 ['route' => 'admin.courier-applications.*', 'label' => 'Pengajuan Kurir', 'url' => route('admin.courier-applications.index')],
@@ -39,8 +48,35 @@
                             @case('Pembayaran')
                                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="4" width="15" height="12" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M2.5 8h15M6 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
                                 @break
+                            @case('Rekonsiliasi')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M3 5.5h14M3 10h14M3 14.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="m13 14 1.5 1.5L18 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
                             @case('Produk')
                                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M3 6.5 10 3l7 3.5v8L10 18l-7-3.5v-8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3.5 6.8 6.5 3.3 6.5-3.3M10 10v7.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Master Satuan')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M3 5.5h14M3 10h14M3 14.5h14M6 3v5M14 7.5v5M8 12v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                                @break
+                            @case('Barang Masuk')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M10 3.5v9m0 0 3.5-3.5M10 12.5 6.5 9M3.5 13.5v2A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Kartu Stok')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Barang Rusak/Retur')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M10 3v8m0 0 3-3m-3 3L7 8M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Stock Opname')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M6 3.5h8M7 2.5h6v3H7zM4 4.5h1.5m9 0H16v13H4v-13h1.5M7 10l1.5 1.5L12 8M7 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Pemasok')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M3 16.5h14M4 16.5V8l6-4.5L16 8v8.5M7 16.5v-5h6v5M7 8.5h.01M10 8.5h.01M13 8.5h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                @break
+                            @case('Master Kendaraan')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M2 5h10v8H2zM12 8h3l3 3v2h-6z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="5" cy="14.5" r="1.8" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="14.5" r="1.8" stroke="currentColor" stroke-width="1.5"/></svg>
+                                @break
+                            @case('Master Wilayah')
+                                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M10 17s5.5-5.3 5.5-10A5.5 5.5 0 1 0 4.5 7c0 4.7 5.5 10 5.5 10Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="7" r="1.8" stroke="currentColor" stroke-width="1.6"/></svg>
                                 @break
                             @case('Pelanggan')
                                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none"><circle cx="7" cy="6.5" r="2.7" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 16a4.5 4.5 0 0 1 9 0M13 4.2a2.7 2.7 0 0 1 0 4.8m1.2 2a4 4 0 0 1 3.3 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>

@@ -91,6 +91,7 @@
                         <p class="mt-1 text-[9px] text-slate-600 sm:text-[10px]">
                             Menampilkan {{ $products->total() }} produk siap antar di area Surabaya Timur.
                         </p>
+                        <p data-stock-live-status class="mt-1 text-[9px] text-slate-500" role="status" aria-live="polite"></p>
                     </div>
                     <form method="GET" action="{{ route('user.products.index') }}" class="flex gap-2">
                         <input type="hidden" name="search" value="{{ $search }}">
@@ -169,7 +170,7 @@
                     </div>
                     <div>
                         <h2 class="text-[9px] font-bold text-[#09296d]">Area Layanan</h2>
-                        <p class="mt-1.5 text-[9px] leading-4 text-slate-600">Gunung Anyar<br>Medokan Ayu<br>Rungkut</p>
+                        <p class="mt-1.5 text-[9px] leading-4 text-slate-600">Surabaya timur-selatan<br>Sidoarjo utara</p>
                     </div>
                 </div>
                 <div class="mt-3 border-t border-[#d4def5] pt-2 text-center text-[9px] text-slate-600">

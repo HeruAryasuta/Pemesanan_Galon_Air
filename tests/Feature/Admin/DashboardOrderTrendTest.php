@@ -49,6 +49,52 @@ class DashboardOrderTrendTest extends TestCase
             ->assertSessionHasErrors('to');
     }
 
+    public function test_dashboard_monthly_revenue_uses_payment_confirmation_date(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $customer = User::factory()->create();
+        $address = Address::create([
+            'user_id' => $customer->id,
+            'label' => 'Rumah',
+            'full_address' => 'Jl. Contoh No. 1, Surabaya',
+        ]);
+        $monthStart = CarbonImmutable::now(config('app.display_timezone'))->startOfMonth();
+        $this->createOrder($customer, $address, $monthStart->subMonth()->setTime(12, 0)->utc()->toDateTimeString())
+            ->update([
+                'status' => 'delivered',
+                'payment_status' => 'paid',
+                'paid_at' => $monthStart->setTime(12, 0)->utc(),
+            ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertViewHas('stats', fn (array $stats): bool => $stats['monthly_revenue'] === 26000);
+    }
+
+    public function test_dashboard_displays_fleet_plan_and_factory_inbound_estimates(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $response = $this->actingAs($admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('Komposisi Armada Pengantaran')
+            ->assertSee('9 kendaraan operasional')
+            ->assertSee('Ban Double (Truk Double)')
+            ->assertSee('400 poin')
+            ->assertSee('4–5 Truk tronton per hari')
+            ->assertSee('4.000–5.000 poin')
+            ->assertViewHas('fleetPlan');
+        $fleetPlan = $response->viewData('fleetPlan');
+
+        $this->assertSame(9, $fleetPlan['total_vehicles']);
+        $this->assertSame(2100, $fleetPlan['total_capacity']);
+        $this->assertSame(9, $fleetPlan['target_drivers']);
+        $this->assertSame(4000, $fleetPlan['factory_inbound']['estimated_daily_capacity_min']);
+        $this->assertSame(5000, $fleetPlan['factory_inbound']['estimated_daily_capacity_max']);
+    }
+
     public function test_yearly_dashboard_trend_groups_orders_by_month(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

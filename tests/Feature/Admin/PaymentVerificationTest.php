@@ -3,7 +3,6 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\Address;
-use App\Models\Courier;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,7 +42,7 @@ class PaymentVerificationTest extends TestCase
             ->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 
-    public function test_admin_can_approve_transfer_and_then_process_order(): void
+    public function test_approving_transfer_automatically_confirms_order(): void
     {
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
@@ -58,11 +57,9 @@ class PaymentVerificationTest extends TestCase
             ->assertSessionHas('success', 'Pembayaran transfer berhasil diverifikasi.');
 
         $this->assertSame('paid', $order->fresh()->payment_status);
-        $this->assertNotNull($order->fresh()->payment_reviewed_at);
-
-        $this->put(route('admin.orders.update', $order), ['status' => 'confirmed'])
-            ->assertSessionHas('success', 'Status pesanan diperbarui.');
         $this->assertSame('confirmed', $order->fresh()->status);
+        $this->assertNotNull($order->fresh()->payment_reviewed_at);
+        $this->assertNotNull($order->fresh()->paid_at);
     }
 
     public function test_admin_can_reject_transfer_with_note_and_customer_can_resubmit(): void
@@ -106,23 +103,18 @@ class PaymentVerificationTest extends TestCase
             ->assertSessionHasErrors('decision');
     }
 
-    public function test_unverified_transfer_cannot_be_advanced_or_assigned(): void
+    public function test_unverified_transfer_cannot_be_confirmed_or_assigned(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         [, $order] = $this->createTransferOrder(['payment_status' => 'pending_verification']);
-        $courier = Courier::create([
-            'name' => 'Kurir Uji',
-            'phone' => '081234567890',
-            'is_available' => true,
-        ]);
         $order->delivery()->create(['status' => 'pending']);
 
         $this->actingAs($admin)
             ->put(route('admin.orders.update', $order), ['status' => 'confirmed'])
-            ->assertSessionHas('error', 'Pesanan transfer harus menunggu verifikasi pembayaran sebelum diproses.');
+            ->assertSessionHas('error', 'Perubahan status pesanan tidak sesuai urutan proses.');
 
-        $this->post(route('admin.orders.assign-courier', $order), ['courier_id' => $courier->id])
-            ->assertSessionHas('error', 'Pesanan transfer belum dapat ditugaskan sebelum pembayaran diverifikasi.');
+        $this->post(sprintf('/admin/orders/%d/assign-courier', $order->id), ['courier_id' => 1])
+            ->assertNotFound();
 
         $this->assertSame('pending', $order->fresh()->status);
         $this->assertNull($order->delivery->fresh()->courier_id);
@@ -179,7 +171,7 @@ class PaymentVerificationTest extends TestCase
         $path = UploadedFile::fake()->createWithContent(
             'proof.png',
             base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=')
-        )->store('payment-proofs/' . $order->id, 'local');
+        )->store(sprintf('payment-proofs/%s', $order->id), 'local');
 
         $order->update(['payment_proof_path' => $path]);
     }

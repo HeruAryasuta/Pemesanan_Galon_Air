@@ -3,7 +3,7 @@
 @section('title', 'Pesanan #' . $order->id)
 
 @section('content')
-    @php($statusLabels = ['pending' => 'Menunggu konfirmasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Dalam pengantaran', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
+    @php($statusLabels = ['pending' => $order->payment_method === 'bank_transfer' ? 'Menunggu pembayaran/verifikasi' : 'Menunggu konfirmasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Dalam pengantaran', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
     <a href="{{ route('admin.orders.index') }}" class="text-xs font-bold text-[#31569e] hover:underline">← Kembali ke pesanan</a>
     <div class="mb-6 mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -11,7 +11,23 @@
             <h1 class="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Pesanan #{{ $order->id }}</h1>
             <p class="mt-1 text-sm text-slate-500">Dibuat {{ ($order->ordered_at ?? $order->created_at)->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}</p>
         </div>
-        <span class="rounded-full bg-[#edf2ff] px-3 py-1.5 text-xs font-bold text-[#31569e]">{{ $statusLabels[$order->status] ?? $order->status }}</span>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('admin.orders.invoice', $order) }}" target="_blank" rel="noopener" class="inline-flex min-h-9 items-center rounded-lg border border-[#dce4f5] bg-white px-3 py-2 text-xs font-bold text-[#31569e] hover:bg-[#edf2ff]">Buka faktur</a>
+            <span class="rounded-full bg-[#edf2ff] px-3 py-1.5 text-xs font-bold text-[#31569e]">{{ $statusLabels[$order->status] ?? $order->status }}</span>
+        </div>
+    </div>
+
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5ebf8] bg-[#f8faff] px-4 py-3">
+        <div>
+            <p class="text-[9px] font-bold uppercase tracking-wider text-slate-500">Muatan pesanan</p>
+            <p class="mt-1 text-sm font-extrabold text-[#202a3b]">{{ number_format($orderLoad, 2, ',', '.') }} poin muatan</p>
+        </div>
+        <div class="text-right">
+            <span class="rounded-full px-2.5 py-1 text-[10px] font-bold {{ $orderCapacityStatus['status'] === 'hijau' ? 'bg-emerald-50 text-emerald-700' : ($orderCapacityStatus['status'] === 'kuning' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-700') }}">
+                {{ ucfirst($orderCapacityStatus['status']) }} · {{ number_format($orderCapacityStatus['percentage'], 2, ',', '.') }}%
+            </span>
+            <p class="mt-1 text-[9px] text-slate-500">{{ $orderCapacityStatus['label'] }} · Kapasitas terbesar {{ number_format($orderCapacityStatus['capacity'], 0, ',', '.') }} poin.</p>
+        </div>
     </div>
 
     <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -40,6 +56,56 @@
             </section>
 
             <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-sm sm:p-5">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-base font-bold">Bagian pengiriman</h2>
+                        <p class="mt-1 text-[11px] leading-5 text-slate-500">Faktur dan pembayaran tetap satu untuk seluruh pesanan. Muatan setiap bagian dibagi berdasarkan kapasitas kendaraan yang dipilih.</p>
+                    </div>
+                    <span class="rounded-full bg-[#edf2ff] px-3 py-1 text-[10px] font-bold text-[#31569e]">{{ $order->deliveries->count() }} pengiriman</span>
+                </div>
+                @if ($order->deliveries->isNotEmpty())
+                    <div class="mt-4 divide-y divide-[#edf0f7]">
+                        @foreach ($order->deliveries as $delivery)
+                            <div class="py-3 first:pt-0 last:pb-0">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-xs font-bold text-[#202a3b]">Bagian {{ $delivery->shipment_number }} · {{ number_format(app(\App\Support\CourierCapacity::class)->deliveryLoad($delivery), 2, ',', '.') }} poin muatan</p>
+                                    <p class="text-[10px] font-semibold text-slate-500">{{ ['pending' => 'Menunggu rute', 'assigned' => 'Dijadwalkan', 'in_transit' => 'Dalam perjalanan', 'delivered' => 'Selesai', 'failed' => 'Dibatalkan'][$delivery->status] ?? $delivery->status }}{{ $delivery->courier ? ' · '.$delivery->courier->name : '' }}</p>
+                                </div>
+                                <ul class="mt-2 space-y-1">
+                                    @foreach ($delivery->items as $deliveryItem)
+                                        <li class="flex justify-between gap-3 text-[10px] text-slate-600">
+                                            <span>{{ $deliveryItem->orderItem->product->name }}</span>
+                                            <span class="font-semibold">{{ $deliveryItem->quantity }} {{ $deliveryItem->orderItem->product->unit }}</span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+                @if ($canSplitDelivery)
+                    <form method="POST" action="{{ route('admin.orders.split-delivery', $order) }}" class="mt-4 grid gap-3 border-t border-[#edf0f7] pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" onsubmit="return confirm('Pecah pesanan ini menjadi beberapa pengiriman? Faktur, pembayaran, dan stok pesanan tidak berubah.');">
+                        @csrf
+                        <div>
+                            <label for="split-capacity" class="mb-1.5 block text-[10px] font-semibold text-slate-600">Batas muatan tiap pengiriman</label>
+                            <select id="split-capacity" name="capacity" required class="w-full rounded-lg border-[#dce4f5] text-xs focus:border-[#31569e] focus:ring-[#31569e]">
+                                @foreach ($splitCapacityOptions as $capacityOption)
+                                    @if ($orderLoad > $capacityOption)
+                                        <option value="{{ $capacityOption }}" @selected(old('capacity') == $capacityOption)>{{ $capacityOption }} poin — sekitar {{ (int) ceil($orderLoad / $capacityOption) }} pengiriman minimum</option>
+                                    @endif
+                                @endforeach
+                            </select>
+                            @error('capacity')<p class="mt-1 text-[10px] text-rose-700">{{ $message }}</p>@enderror
+                            <p class="mt-1 text-[9px] text-slate-500">Muatan saat ini: {{ number_format($orderLoad, 2, ',', '.') }} poin. Pilih kapasitas kendaraan aktif; sistem membagi jumlah tiap produk berdasarkan poin muatan tanpa mengubah total pesanan.</p>
+                        </div>
+                        <button class="min-h-9 rounded-lg bg-[#12377f] px-4 py-2 text-[10px] font-bold text-white hover:bg-[#09296d]">Pecah untuk pengiriman</button>
+                    </form>
+                @elseif ($order->split_at)
+                    <p class="mt-4 border-t border-[#edf0f7] pt-3 text-[10px] text-slate-500">Pesanan dipecah {{ $order->split_at->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}. Pembagian pengiriman sudah dikunci untuk menjaga riwayat operasional.</p>
+                @endif
+            </section>
+
+            <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-sm sm:p-5">
                 <h2 class="text-base font-bold">Pelanggan & pengantaran</h2>
                 <div class="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
@@ -49,7 +115,9 @@
                     </div>
                     <div>
                         <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Alamat</p>
-                        <p class="mt-1 text-xs leading-5 text-slate-700">{{ $order->delivery_address_label ?: 'Alamat pengantaran' }} — {{ $order->delivery_address }}</p>
+                        <p class="mt-1 text-xs font-semibold text-slate-700">{{ $order->delivery_address_label ?: 'Alamat pengantaran' }}</p>
+                        <p class="mt-1 text-xs leading-5 text-slate-700">Penerima: {{ $order->delivery_recipient_name ?: 'Belum diisi' }} · Nomor rumah: {{ $order->delivery_house_number ?: 'Belum diisi' }}</p>
+                        <p class="mt-1 text-xs leading-5 text-slate-700">{{ $order->delivery_address }}</p>
                         <p class="mt-1 text-[10px] font-semibold text-[#31569e]">{{ $order->delivery_service_zone_name ?: 'Wilayah belum dipilih' }}{{ $order->delivery_service_zone_area ? ' · '.$order->delivery_service_zone_area : '' }}</p>
                     </div>
                 </div>
@@ -61,9 +129,11 @@
                 @endif
                 <div class="mt-4 border-t border-[#edf0f7] pt-3">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Kurir</p>
-                    @if ($order->delivery?->courier)
-                        <p class="mt-1 text-sm font-semibold">{{ $order->delivery->courier->name }}</p>
-                        <p class="text-xs text-slate-500">{{ $order->delivery->courier->phone }} · {{ $order->delivery->courier->vehicle_type }}</p>
+                    @if ($order->deliveries->contains(fn ($delivery) => $delivery->courier !== null))
+                        @foreach ($order->deliveries->whereNotNull('courier_id') as $delivery)
+                            <p class="mt-1 text-sm font-semibold">{{ $delivery->courier->name }} <span class="text-[10px] font-normal text-slate-500">· Bagian {{ $delivery->shipment_number }}</span></p>
+                            <p class="text-xs text-slate-500">{{ $delivery->courier->phone }} · {{ $delivery->courier->vehicle_type }}</p>
+                        @endforeach
                     @else
                         <p class="mt-1 text-xs text-slate-500">Kurir belum ditugaskan.</p>
                     @endif
@@ -73,8 +143,8 @@
 
         <aside class="space-y-5">
             <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-sm sm:p-5">
-                <h2 class="text-sm font-bold">Perbarui status pesanan</h2>
-                @php($nextStatuses = ['pending' => ['confirmed'], 'processing' => ['delivered']][$order->status] ?? [])
+                <h2 class="text-sm font-bold">Status pesanan</h2>
+                @php($nextStatuses = ['processing' => ['delivered']][$order->status] ?? [])
                 @if ($nextStatuses && ($order->payment_method !== 'bank_transfer' || $order->payment_status === 'paid'))
                     <form method="POST" action="{{ route('admin.orders.update', $order) }}" class="mt-4 space-y-3">
                         @csrf
@@ -87,15 +157,19 @@
                         </select>
                         <button class="w-full rounded-lg bg-[#12377f] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#09296d]">Simpan status</button>
                     </form>
+                @elseif ($order->status === 'pending' && $order->payment_method === 'bank_transfer' && $order->payment_status !== 'paid')
+                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Pesanan transfer menunggu verifikasi pembayaran. Status akan dikonfirmasi otomatis setelah pembayaran disetujui.</p>
                 @elseif ($order->status === 'confirmed')
-                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Status akan berubah saat kurir memulai pengantaran.</p>
+                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Pesanan telah dikonfirmasi otomatis. Status pengantaran diperbarui oleh kurir.</p>
+                @elseif ($order->status === 'processing')
+                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Pesanan sedang diantar. Status selesai diperbarui setelah pengantaran ditandai selesai.</p>
                 @else
-                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Tidak ada perubahan status manual yang tersedia pada tahap ini.</p>
+                    <p class="mt-2 text-[10px] leading-5 text-slate-500">Pesanan baru COD dikonfirmasi otomatis saat checkout. Pesanan transfer dikonfirmasi setelah pembayaran diverifikasi.</p>
                 @endif
                 @if ($order->payment_method === 'bank_transfer' && $order->payment_status !== 'paid' && $order->status !== 'cancelled')
                     <p class="mt-2 text-[10px] leading-4 text-amber-700">Pesanan transfer hanya dapat diproses setelah pembayaran terverifikasi.</p>
                 @endif
-                @if (in_array($order->status, ['pending', 'confirmed'], true) && in_array($order->delivery?->status, ['pending', 'assigned'], true) && $order->delivery?->routeStop?->route?->status !== 'in_progress')
+                @if (in_array($order->status, ['pending', 'confirmed'], true) && $order->deliveries->isNotEmpty() && $order->deliveries->every(fn ($delivery) => in_array($delivery->status, ['pending', 'assigned'], true) && $delivery->routeStop?->route?->status !== 'in_progress'))
                     <form method="POST" action="{{ route('admin.orders.cancel', $order) }}" class="mt-4 border-t border-[#edf0f7] pt-4" onsubmit="return confirm('Batalkan pesanan dan kembalikan stok?');">
                         @csrf
                         <label for="admin-cancellation-reason" class="block text-[10px] font-semibold text-slate-600">Alasan pembatalan</label>
@@ -107,33 +181,12 @@
                 @endif
             </section>
 
-            @if (in_array($order->status, ['pending', 'confirmed'], true) && in_array($order->delivery?->status, ['pending', 'assigned'], true) && $order->delivery && ($order->payment_method !== 'bank_transfer' || $order->payment_status === 'paid'))
-                <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-sm sm:p-5">
-                    <h2 class="text-sm font-bold">Tugaskan kurir</h2>
-                    <form method="POST" action="{{ route('admin.orders.assign-courier', $order) }}" class="mt-4 space-y-3">
-                        @csrf
-                        <label for="courier-id" class="block text-xs font-semibold text-slate-600">Kurir tersedia</label>
-                        <p class="text-[10px] leading-4 text-slate-500">Muatan pesanan {{ $orderLoad }} {{ config('courier.capacity_unit') }}. Pilihan hanya menampilkan kurir dari wilayah yang sesuai dan cukup kapasitas.</p>
-                        <select id="courier-id" name="courier_id" required class="w-full rounded-lg border-[#dce4f5] text-sm focus:border-[#31569e] focus:ring-[#31569e]">
-                            <option value="">Pilih kurir</option>
-                            @foreach ($couriers as $courier)
-                                <option value="{{ $courier->id }}" @selected($order->delivery->courier_id === $courier->id)>{{ $courier->name }} · {{ $courier->vehicle_type }} (kapasitas {{ config('courier.vehicle_capacities.'.$courier->vehicle_type, 0) }})</option>
-                            @endforeach
-                        </select>
-                        @if ($couriers->isEmpty())
-                            <p class="text-xs text-amber-700">{{ $order->delivery_service_zone_id ? 'Belum ada kurir tersedia di wilayah ini dengan kapasitas yang mencukupi.' : 'Alamat belum memiliki wilayah pengantaran. Minta pelanggan memilih wilayah pada alamatnya.' }}</p>
-                        @endif
-                        <button @disabled($couriers->isEmpty()) class="w-full rounded-lg border border-[#dce4f5] px-4 py-2.5 text-xs font-bold text-[#31569e] hover:bg-[#edf2ff] disabled:cursor-not-allowed disabled:opacity-50">Simpan kurir</button>
-                    </form>
-                </section>
-            @endif
-
             <section class="rounded-2xl border border-[#e8ecf6] bg-white p-4 shadow-sm sm:p-5">
                 <h2 class="text-sm font-bold">Pembayaran</h2>
                 @php($paymentStatusLabels = ['unpaid' => 'Belum dibayar', 'pending_verification' => 'Menunggu verifikasi', 'rejected' => 'Ditolak', 'paid' => 'Lunas / terverifikasi', 'cancelled' => 'Pesanan dibatalkan'])
                 <div class="mt-3 flex items-center justify-between gap-3 text-xs">
                     <span class="text-slate-600">Metode</span>
-                    <span class="font-semibold">{{ $order->payment_method === 'cod' ? 'COD' : 'Transfer bank' }}</span>
+                    <span class="font-semibold">{{ $order->payment_method === 'cod' ? 'COD' : 'Transfer manual' }}</span>
                 </div>
                 <div class="mt-2 flex items-center justify-between gap-3 text-xs">
                     <span class="text-slate-600">Status</span>

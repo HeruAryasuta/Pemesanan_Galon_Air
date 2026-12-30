@@ -51,7 +51,13 @@
                                                 <select id="application-zone-{{ $application->id }}" name="service_zone_id" required class="mb-2 w-52 rounded-md border-[#dce4f5] text-[10px]">
                                                     <option value="">Pilih wilayah tugas</option>
                                                     @foreach ($serviceZones as $zone)
-                                                        <option value="{{ $zone->id }}" @disabled($zone->couriers_count >= $zone->slot_count)>{{ $zone->name }} · {{ $zone->area_description }} ({{ $zone->couriers_count }}/{{ $zone->slot_count }})</option>
+                                                        <option value="{{ $zone->id }}" @disabled($zone->couriers_count >= $zone->slot_count)>{{ $zone->code }} — {{ $zone->region_label }} ({{ $zone->couriers_count }}/{{ $zone->slot_count }})</option>
+                                                    @endforeach
+                                                </select>
+                                                <select name="vehicle_id" required class="mb-2 w-52 rounded-md border-[#dce4f5] text-[10px]">
+                                                    <option value="">Pilih kendaraan tetap</option>
+                                                    @foreach ($availableVehicles as $vehicle)
+                                                        <option value="{{ $vehicle->id }}" @selected((string) old('vehicle_id') === (string) $vehicle->id)>{{ $vehicle->code }} — {{ $vehicle->vehicle_type }}</option>
                                                     @endforeach
                                                 </select>
                                                 <button class="rounded-md bg-[#12377f] px-3 py-2 text-[10px] font-bold text-white hover:bg-[#09296d]">Setujui</button>

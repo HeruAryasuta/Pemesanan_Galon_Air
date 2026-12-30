@@ -30,6 +30,13 @@
         </div>
 
         <div>
+            <label for="phone" class="mb-1.5 block text-xs font-semibold text-slate-700">Nomor telepon</label>
+            <input id="phone" name="phone" type="tel" inputmode="numeric" pattern="08[1-9][0-9]{7,10}" maxlength="13" value="{{ old('phone') }}" required autocomplete="tel" class="block w-full rounded-xl border-[#e0e6f3] px-3.5 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-[#31569e] focus:ring-[#31569e]" placeholder="081234567890" aria-describedby="phone-format">
+            <p id="phone-format" class="mt-1 text-[10px] text-slate-500">Gunakan nomor HP Indonesia, 10–13 digit dan diawali 08.</p>
+            <x-input-error :messages="$errors->get('phone')" class="mt-1.5 text-xs text-rose-600" />
+        </div>
+
+        <div>
             <label for="password" class="mb-1.5 block text-xs font-semibold text-slate-700">Kata sandi</label>
             <input id="password" name="password" type="password" required autocomplete="new-password" class="block w-full rounded-xl border-[#e0e6f3] px-3.5 py-2.5 text-sm text-slate-800 shadow-sm focus:border-[#31569e] focus:ring-[#31569e]">
             <x-input-error :messages="$errors->get('password')" class="mt-1.5 text-xs text-rose-600" />

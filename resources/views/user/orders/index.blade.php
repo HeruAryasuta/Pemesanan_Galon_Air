@@ -49,7 +49,7 @@
                                     <p class="text-[9px] font-bold uppercase tracking-[0.1em] text-slate-500">Pesanan #{{ $order->id }}</p>
                                     <p class="mt-1 text-[10px] text-slate-500">{{ $order->ordered_at?->timezone(config('app.display_timezone'))->format('d M Y, H:i') }}</p>
                                 </div>
-                                @php($statusLabels = ['pending' => 'Menunggu konfirmasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Diproses', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
+                                @php($statusLabels = ['pending' => $order->payment_method === 'bank_transfer' ? ($order->payment_status === 'pending_verification' ? 'Menunggu verifikasi' : 'Menunggu pembayaran') : 'Menunggu konfirmasi', 'confirmed' => 'Dikonfirmasi', 'processing' => 'Diproses', 'delivered' => 'Selesai', 'cancelled' => 'Dibatalkan'])
                                 <span class="rounded-full bg-[#edf2ff] px-3 py-1 text-[9px] font-bold text-[#31569e]">{{ $statusLabels[$order->status] ?? $order->status }}</span>
                             </div>
                             <div class="mt-3 space-y-2">
@@ -64,8 +64,9 @@
                                 <div class="max-w-lg">
                                     <p class="text-[9px] font-bold uppercase tracking-[0.08em] text-slate-500">Alamat pengantaran</p>
                                     <p class="mt-1 text-[10px] leading-5 text-slate-600">{{ $order->delivery_address_label ?: 'Alamat pengantaran' }} — {{ $order->delivery_address }}</p>
+                                    <p class="mt-1 text-[10px] text-slate-600">Penerima: {{ $order->delivery_recipient_name ?: 'Belum diisi' }} · Nomor rumah: {{ $order->delivery_house_number ?: 'Belum diisi' }}</p>
                                     @php($paymentLabels = ['unpaid' => 'Belum dibayar', 'pending_verification' => 'Menunggu verifikasi', 'rejected' => 'Bukti ditolak', 'paid' => 'Lunas', 'cancelled' => 'Pesanan dibatalkan'])
-                                    <p class="mt-1 text-[10px] text-slate-600">Pembayaran: {{ $order->payment_method === 'cod' ? 'COD — Bayar saat diterima' : 'Transfer bank' }} · {{ $paymentLabels[$order->payment_status] ?? $order->payment_status }}</p>
+                                    <p class="mt-1 text-[10px] text-slate-600">Pembayaran: {{ $order->payment_method === 'cod' ? 'COD — Bayar saat diterima' : 'Transfer manual' }} · {{ $paymentLabels[$order->payment_status] ?? $order->payment_status }}</p>
                                     @if ($order->notes)
                                         <p class="mt-2 text-[10px] leading-5 text-slate-600"><span class="font-semibold">Catatan:</span> {{ $order->notes }}</p>
                                     @endif

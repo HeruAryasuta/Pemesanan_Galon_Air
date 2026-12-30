@@ -11,6 +11,11 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="min-h-screen bg-[#f5fbfa] font-sans text-slate-800 antialiased">
+        @if ($deliveryHoliday)
+            <div class="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900" role="status">
+                Pengiriman sedang libur, Produk sementara tidak tersedia untuk dipesan.
+            </div>
+        @endif
         @yield('content')
     </body>
 </html>

@@ -4,7 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Courier;
+use App\Models\Delivery;
+use App\Models\DeliveryItem;
 use App\Models\Order;
+use App\Models\Vehicle;
+use App\Notifications\DeliveryUpdateNotification;
 use App\Services\OrderCancellationService;
 use App\Support\CourierCapacity;
 use Illuminate\Http\RedirectResponse;
@@ -46,32 +50,164 @@ class OrderController extends Controller
 
     public function show(Order $order): View
     {
-        $order->load(['user', 'address.serviceZone', 'items.product', 'delivery.courier.serviceZone', 'delivery.routeStop.route']);
+        $order->load([
+            'user',
+            'address.serviceZone',
+            'items.product',
+            'deliveries.courier.serviceZone',
+            'deliveries.routeStop.route',
+            'deliveries.items.orderItem.product',
+        ]);
+        $splitCapacityOptions = Vehicle::query()
+            ->where('is_active', true)
+            ->orderBy('capacity')
+            ->pluck('capacity')
+            ->unique()
+            ->values();
         $capacity = app(CourierCapacity::class);
-        $couriers = Courier::query()
-            ->where(function ($query) use ($order): void {
-                $query->where(function ($eligible) use ($order): void {
-                    $eligible->whereNotNull('service_zone_id')
-                        ->where('service_zone_id', $order->delivery_service_zone_id)
-                        ->where('is_available', true);
-                })->orWhere('id', $order->delivery?->courier_id);
-            })
-            ->orderBy('name')
-            ->get()
-            ->filter(function (Courier $courier) use ($capacity, $order): bool {
-                $isCurrentCourier = $order->delivery?->courier_id === $courier->id;
-                if (! $isCurrentCourier && $courier->service_zone_id !== $order->delivery_service_zone_id) {
-                    return false;
+        $orderLoad = $capacity->orderLoad($order);
+        $maximumCapacity = $splitCapacityOptions->max();
+        $orderCapacityStatus = $capacity->capacityStatus(
+            (float) $orderLoad,
+            (float) ($maximumCapacity ?: 0),
+        );
+        $canSplitDelivery = $order->split_at === null
+            && in_array($order->status, ['pending', 'confirmed'], true)
+            && ($order->payment_method !== 'bank_transfer' || $order->payment_status === 'paid')
+            && $order->deliveries->isNotEmpty()
+            && $order->deliveries->every(fn (Delivery $delivery): bool => $delivery->status === 'pending'
+                && $delivery->courier_id === null
+                && $delivery->routeStop === null)
+            && $orderLoad > (float) $splitCapacityOptions->min();
+
+        return view('admin.orders.show', compact(
+            'order',
+            'splitCapacityOptions',
+            'orderLoad',
+            'orderCapacityStatus',
+            'canSplitDelivery',
+        ));
+    }
+
+    public function splitDelivery(Request $request, Order $order): RedirectResponse
+    {
+        $validated = $request->validate([
+            'capacity' => ['required', 'integer', 'min:1'],
+        ]);
+
+        try {
+            $shipmentCount = DB::transaction(function () use ($order, $validated): int {
+                $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+                $capacity = (int) $validated['capacity'];
+                $activeCapacities = Vehicle::query()
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->pluck('capacity')
+                    ->map(fn ($value): int => (int) $value);
+
+                if (! $activeCapacities->contains($capacity)) {
+                    throw new \RuntimeException('Pilih kapasitas kendaraan aktif yang tersedia.');
                 }
 
-                $currentLoad = $capacity->activeLoad($courier, $isCurrentCourier ? $order->id : null);
+                if (
+                    $lockedOrder->split_at !== null
+                    || ! in_array($lockedOrder->status, ['pending', 'confirmed'], true)
+                    || ($lockedOrder->payment_method === 'bank_transfer' && $lockedOrder->payment_status !== 'paid')
+                ) {
+                    throw new \RuntimeException('Pesanan ini tidak dapat dipecah pada status saat ini.');
+                }
 
-                return $capacity->fits($courier, $capacity->orderLoad($order), $currentLoad);
-            })
-            ->values();
-        $orderLoad = $capacity->orderLoad($order);
+                $deliveries = Delivery::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->orderBy('shipment_number')
+                    ->lockForUpdate()
+                    ->get();
 
-        return view('admin.orders.show', compact('order', 'couriers', 'orderLoad'));
+                if ($deliveries->isEmpty() || $deliveries->contains(
+                    fn (Delivery $delivery): bool => $delivery->status !== 'pending'
+                        || $delivery->courier_id !== null
+                        || $delivery->routeStop()->exists(),
+                )) {
+                    throw new \RuntimeException('Pengiriman sudah dijadwalkan atau dimulai sehingga tidak dapat dipecah.');
+                }
+
+                $orderItems = $lockedOrder->items()->with('product')->orderBy('id')->lockForUpdate()->get();
+                $totalLoad = (float) $orderItems->sum(
+                    fn ($item): float => (int) $item->quantity * (float) ($item->product->poin_muatan ?? 1),
+                );
+                if ($totalLoad <= $capacity) {
+                    throw new \RuntimeException('Muatan pesanan tidak melebihi kapasitas yang dipilih.');
+                }
+
+                $shipments = [];
+                $currentShipment = [];
+                $remainingCapacity = (float) $capacity;
+
+                foreach ($orderItems as $item) {
+                    $remainingQuantity = $item->quantity;
+                    $loadPoint = (float) ($item->product->poin_muatan ?? 1);
+
+                    while ($remainingQuantity > 0) {
+                        if ($remainingCapacity <= 0) {
+                            $shipments[] = $currentShipment;
+                            $currentShipment = [];
+                            $remainingCapacity = $capacity;
+                        }
+
+                        $availableQuantity = (int) floor($remainingCapacity / $loadPoint);
+                        if ($availableQuantity < 1) {
+                            $shipments[] = $currentShipment;
+                            $currentShipment = [];
+                            $remainingCapacity = $capacity;
+                            continue;
+                        }
+
+                        $allocated = min($remainingQuantity, $availableQuantity);
+                        $currentShipment[$item->id] = ($currentShipment[$item->id] ?? 0) + $allocated;
+                        $remainingQuantity -= $allocated;
+                        $remainingCapacity -= $allocated * $loadPoint;
+                    }
+                }
+
+                if ($currentShipment !== []) {
+                    $shipments[] = $currentShipment;
+                }
+
+                $firstDelivery = $deliveries->first();
+                $firstDelivery->items()->delete();
+
+                foreach ($shipments as $shipmentIndex => $allocations) {
+                    $delivery = $shipmentIndex === 0
+                        ? $firstDelivery
+                        : Delivery::create([
+                            'order_id' => $lockedOrder->id,
+                            'shipment_number' => $shipmentIndex + 1,
+                            'status' => 'pending',
+                        ]);
+                    $delivery->update(['shipment_number' => $shipmentIndex + 1]);
+
+                    foreach ($allocations as $orderItemId => $quantity) {
+                        DeliveryItem::create([
+                            'delivery_id' => $delivery->id,
+                            'order_item_id' => $orderItemId,
+                            'quantity' => $quantity,
+                        ]);
+                    }
+                }
+
+                $lockedOrder->update(['split_at' => now()]);
+
+                return count($shipments);
+            });
+        } catch (\RuntimeException $exception) {
+            return back()->withInput()->with('error', $exception->getMessage());
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->withInput()->with('error', 'Gagal memecah pesanan. Silakan coba lagi.');
+        }
+
+        return back()->with('success', "Pesanan dipecah menjadi {$shipmentCount} pengiriman. Faktur dan pembayaran tetap menggunakan satu pesanan utama.");
     }
 
     public function update(Request $request, Order $order): RedirectResponse
@@ -84,7 +220,7 @@ class OrderController extends Controller
             DB::transaction(function () use ($order, $validated): void {
                 $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
                 $allowedTransitions = [
-                    'pending' => ['confirmed'],
+                    'pending' => [],
                     'confirmed' => ['processing'],
                     'processing' => ['delivered'],
                 ];
@@ -101,30 +237,63 @@ class OrderController extends Controller
                     throw new \RuntimeException('Pesanan transfer harus menunggu verifikasi pembayaran sebelum diproses.');
                 }
 
-                $delivery = $lockedOrder->delivery()->lockForUpdate()->first();
-                if ($validated['status'] === 'processing' && $delivery?->status !== 'in_transit') {
+                $deliveries = Delivery::query()
+                    ->where('order_id', $lockedOrder->id)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+                if ($validated['status'] === 'processing' && ! $deliveries->contains('status', 'in_transit')) {
                     throw new \RuntimeException('Pesanan hanya dapat ditandai dalam pengantaran setelah kurir memulai tugas.');
                 }
 
-                if ($validated['status'] === 'delivered' && $delivery?->status !== 'in_transit') {
-                    throw new \RuntimeException('Pesanan hanya dapat diselesaikan setelah pengantaran dimulai.');
+                if (
+                    $validated['status'] === 'delivered'
+                    && ($deliveries->isEmpty() || $deliveries->contains(
+                        fn (Delivery $delivery): bool => ! in_array($delivery->status, ['in_transit', 'delivered'], true),
+                    ))
+                ) {
+                    throw new \RuntimeException('Setiap bagian pengiriman harus sudah dimulai sebelum pesanan dapat diselesaikan.');
                 }
 
-                $lockedOrder->update($validated);
-                if ($validated['status'] === 'delivered' && $delivery) {
-                    $delivery->update([
-                        'status' => 'delivered',
-                        'delivered_at' => now(),
-                    ]);
+                $orderUpdates = $validated;
+                if ($validated['status'] === 'delivered'
+                    && $lockedOrder->payment_method === 'cod'
+                    && $lockedOrder->payment_status !== 'paid') {
+                    $orderUpdates['payment_status'] = 'paid';
+                    $orderUpdates['paid_at'] = now();
                 }
 
-                if ($validated['status'] === 'delivered' && $delivery?->courier_id) {
-                    $hasActiveDeliveries = Courier::find($delivery->courier_id)?->deliveries()
-                        ->whereIn('status', ['assigned', 'in_transit'])
-                        ->exists();
+                $lockedOrder->update($orderUpdates);
+                if ($validated['status'] === 'delivered' && $deliveries->isNotEmpty()) {
+                    $courierIds = collect();
+                    foreach ($deliveries as $delivery) {
+                        if ($delivery->status !== 'in_transit') {
+                            continue;
+                        }
+                        if ($delivery->courier_id) {
+                            $courierIds->push($delivery->courier_id);
+                        }
+                        $delivery->update([
+                            'status' => 'delivered',
+                            'delivered_at' => now(),
+                        ]);
+                        $route = $delivery->routeStop?->route;
+                        if ($route && ! $route->stops()
+                            ->whereHas('delivery', fn ($query) => $query->where('status', '!=', 'delivered'))
+                            ->exists()) {
+                            $route->update(['status' => 'completed']);
+                        }
+                    }
+                    $lockedOrder->user->notify(DeliveryUpdateNotification::statusChanged($lockedOrder, 'delivered'));
 
-                    if (! $hasActiveDeliveries) {
-                        Courier::whereKey($delivery->courier_id)->update(['is_available' => true]);
+                    foreach ($courierIds->unique() as $courierId) {
+                        $hasActiveDeliveries = Courier::find($courierId)?->deliveries()
+                            ->whereIn('status', ['assigned', 'in_transit'])
+                            ->exists();
+
+                        if (! $hasActiveDeliveries) {
+                            Courier::whereKey($courierId)->update(['is_available' => true]);
+                        }
                     }
                 }
             });
@@ -188,81 +357,6 @@ class OrderController extends Controller
         return back()->with('success', 'Pengembalian dana berhasil dicatat.');
     }
 
-    public function assignCourier(Request $request, Order $order): RedirectResponse
-    {
-        $validated = $request->validate([
-            'courier_id' => ['required', 'exists:couriers,id'],
-        ]);
-
-        try {
-            if (! $order->delivery) {
-                return back()->with('error', 'Data pengantaran untuk pesanan ini tidak ditemukan.');
-            }
-
-            if (in_array($order->status, ['delivered', 'cancelled'], true)) {
-                return back()->with('error', 'Kurir tidak dapat ditugaskan untuk pesanan selesai atau dibatalkan.');
-            }
-
-            DB::transaction(function () use ($order, $validated): void {
-                $delivery = $order->delivery()->lockForUpdate()->firstOrFail();
-                $courier = Courier::whereKey($validated['courier_id'])->lockForUpdate()->firstOrFail();
-                $lockedOrder = Order::with(['address', 'items'])->whereKey($order->id)->lockForUpdate()->firstOrFail();
-
-                if (
-                    ! in_array($lockedOrder->status, ['pending', 'confirmed'], true)
-                    || ! in_array($delivery->status, ['pending', 'assigned'], true)
-                ) {
-                    throw new \RuntimeException('Kurir hanya dapat ditugaskan sebelum pengantaran dimulai.');
-                }
-
-                if ($lockedOrder->payment_method === 'bank_transfer' && $lockedOrder->payment_status !== 'paid') {
-                    throw new \RuntimeException('Pesanan transfer belum dapat ditugaskan sebelum pembayaran diverifikasi.');
-                }
-
-                if (! $courier->is_available && $delivery->courier_id !== $courier->id) {
-                    throw new \RuntimeException('Kurir yang dipilih sedang tidak tersedia.');
-                }
-
-                if ($courier->service_zone_id !== $lockedOrder->delivery_service_zone_id) {
-                    throw new \RuntimeException('Wilayah kurir tidak sesuai dengan wilayah alamat pengantaran.');
-                }
-
-                $capacity = app(CourierCapacity::class);
-                $existingLoad = $capacity->activeLoad($courier, $delivery->courier_id === $courier->id ? $lockedOrder->id : null);
-                $orderLoad = $capacity->orderLoad($lockedOrder);
-                if (! $capacity->fits($courier, $orderLoad, $existingLoad)) {
-                    throw new \RuntimeException('Jumlah barang melebihi kapasitas kendaraan kurir yang dipilih.');
-                }
-
-                $previousCourierId = $delivery->courier_id;
-                $delivery->update([
-                    'courier_id' => $courier->id,
-                    'status' => 'assigned',
-                ]);
-                $courier->update(['is_available' => false]);
-
-                if ($previousCourierId && $previousCourierId !== $courier->id) {
-                    $previousCourierHasActiveDeliveries = Courier::find($previousCourierId)?->deliveries()
-                        ->where('deliveries.id', '!=', $delivery->id)
-                        ->whereIn('status', ['assigned', 'in_transit'])
-                        ->exists();
-
-                    if (! $previousCourierHasActiveDeliveries) {
-                        Courier::whereKey($previousCourierId)->update(['is_available' => true]);
-                    }
-                }
-            });
-
-            return back()->with('success', 'Kurir berhasil ditugaskan.');
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        } catch (\Throwable $e) {
-            Log::error('Gagal assign kurir ke order #'.$order->id.': '.$e->getMessage());
-
-            return back()->with('error', 'Gagal menugaskan kurir.');
-        }
-    }
-
     public function markPaid(Order $order): RedirectResponse
     {
         try {
@@ -281,7 +375,10 @@ class OrderController extends Controller
                     throw new \RuntimeException('Pembayaran pesanan ini sudah tercatat lunas.');
                 }
 
-                $lockedOrder->update(['payment_status' => 'paid']);
+                $lockedOrder->update([
+                    'payment_status' => 'paid',
+                    'paid_at' => now(),
+                ]);
             });
 
             return back()->with('success', 'Pembayaran COD berhasil dicatat sebagai lunas.');

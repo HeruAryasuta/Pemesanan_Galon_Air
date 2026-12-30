@@ -8,6 +8,7 @@ use App\Models\Delivery;
 use App\Models\Order;
 use App\Models\ServiceZone;
 use App\Models\User;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -36,14 +37,29 @@ class CourierManagementTest extends TestCase
             ->assertSee('Tambah Kurir')
             ->assertSee('Nama kurir')
             ->assertSee('Nomor KTP/NIK')
-            ->assertSee('Tosa')
-            ->assertSee('Truck')
-            ->assertSee('Pick up');
+            ->assertSee('ELF-02 — Elf (kapasitas 200 poin muatan)')
+            ->assertSee('DOUBLE-01 — Ban Double (Truk Double) (kapasitas 400 poin muatan)')
+            ->assertSee('GRANMAX-01 — Gran Max (kapasitas 150 poin muatan)')
+            ->assertSee('L300-01 — L300 (Pikap) (kapasitas 150 poin muatan)')
+            ->assertDontSee('Sepeda motor')
+            ->assertDontSee('Tosa');
 
         $this->get(route('admin.couriers.edit', $courier))
             ->assertOk()
             ->assertSee('Edit Kurir')
             ->assertSee($courier->name);
+    }
+
+    public function test_nearby_service_zones_are_available_for_courier_assignment(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.couriers.create'))
+            ->assertOk()
+            ->assertSee('WIL-1 — Surabaya tengah/selatan')
+            ->assertSee('WIL-2 — Surabaya timur/utara')
+            ->assertSee('WIL-3 — Surabaya barat')
+            ->assertSee('WIL-4 — Sidoarjo')
+            ->assertDontSee('Arsip Wilayah 5');
     }
 
     public function test_admin_can_create_and_update_courier(): void
@@ -55,7 +71,7 @@ class CourierManagementTest extends TestCase
                 'name' => 'Siti Aminah',
                 'phone' => '081234567890',
                 'nik' => '3201234567890123',
-                'vehicle_type' => 'Sepeda motor',
+                'vehicle_id' => $this->availableVehicleId('Elf'),
                 'service_zone_id' => $this->gunungAnyarZoneId(),
                 'is_available' => '1',
                 'email' => 'siti.kurir@example.test',
@@ -77,7 +93,7 @@ class CourierManagementTest extends TestCase
             'name' => 'Siti Aminah Putri',
             'phone' => '081234567891',
             'nik' => '3201234567890124',
-            'vehicle_type' => 'Truck',
+            'vehicle_id' => $this->availableVehicleId('Ban Double (Truk Double)'),
             'service_zone_id' => $this->gunungAnyarZoneId(),
             'is_available' => '0',
             'email' => 'siti.kurir@example.test',
@@ -89,7 +105,7 @@ class CourierManagementTest extends TestCase
         $this->assertSame('Siti Aminah Putri', $courier->name);
         $this->assertSame('081234567891', $courier->phone);
         $this->assertSame('3201234567890124', $courier->nik);
-        $this->assertSame('Truck', $courier->vehicle_type);
+        $this->assertSame('Ban Double (Truk Double)', $courier->vehicle_type);
         $this->assertFalse($courier->is_available);
         $this->assertSame('Siti Aminah Putri', $courier->user->name);
     }
@@ -98,11 +114,13 @@ class CourierManagementTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $zoneId = $this->gunungAnyarZoneId();
+        ServiceZone::query()->whereKey($zoneId)->update(['slot_count' => 1]);
+        $vehicleIds = Vehicle::query()->where('vehicle_type', 'Elf')->orderBy('id')->limit(2)->pluck('id');
         $firstCourier = [
             'name' => 'Kurir Pertama',
             'phone' => '081111111111',
             'nik' => '3201234567890123',
-            'vehicle_type' => 'Truck',
+            'vehicle_id' => $vehicleIds[0],
             'service_zone_id' => $zoneId,
             'email' => 'pertama@example.test',
             'password' => 'CourierPass123',
@@ -119,6 +137,7 @@ class CourierManagementTest extends TestCase
             'name' => 'Kurir Kedua',
             'phone' => '082222222222',
             'nik' => '3201234567890124',
+            'vehicle_id' => $vehicleIds[1],
             'email' => 'kedua@example.test',
         ];
 
@@ -129,7 +148,7 @@ class CourierManagementTest extends TestCase
 
         $this->post(route('admin.couriers.zones.add-slot', $zoneId))
             ->assertRedirect()
-            ->assertSessionHas('success', 'Slot Wilayah 5 berhasil ditambahkan.');
+            ->assertSessionHas('success', 'Slot Wilayah 1 berhasil ditambahkan.');
 
         $this->post(route('admin.couriers.store'), $secondCourier)
             ->assertRedirect(route('admin.couriers.index'))
@@ -137,6 +156,84 @@ class CourierManagementTest extends TestCase
 
         $this->assertDatabaseCount('couriers', 2);
         $this->assertDatabaseHas('service_zones', ['id' => $zoneId, 'slot_count' => 2]);
+    }
+
+    public function test_admin_cannot_assign_more_couriers_than_available_vehicles(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $zoneId = $this->gunungAnyarZoneId();
+        ServiceZone::query()->whereKey($zoneId)->update(['slot_count' => 20]);
+
+        $vehicleIds = Vehicle::query()->where('vehicle_type', 'Elf')->orderBy('id')->pluck('id');
+        foreach (range(1, 5) as $index) {
+            Courier::create([
+                'name' => "Kurir Elf {$index}",
+                'phone' => '0812345678'.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'vehicle_type' => 'Elf',
+                'vehicle_id' => $vehicleIds[$index - 1],
+                'service_zone_id' => $zoneId,
+                'is_available' => true,
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->post(route('admin.couriers.store'), [
+                'name' => 'Kurir Elf Tambahan',
+                'phone' => '081234567899',
+                'nik' => '3201234567890123',
+                'vehicle_id' => $vehicleIds[0],
+                'service_zone_id' => $zoneId,
+                'email' => 'elf.tambahan@example.test',
+                'password' => 'CourierPass123',
+                'password_confirmation' => 'CourierPass123',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error', 'Kendaraan tersebut sudah ditetapkan kepada kurir lain.');
+
+        $this->assertDatabaseCount('couriers', 5);
+    }
+
+    public function test_admin_cannot_change_vehicle_while_courier_has_active_delivery(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $customer = User::factory()->create();
+        $courier = $this->createCourier();
+        $address = Address::create([
+            'user_id' => $customer->id,
+            'label' => 'Rumah',
+            'full_address' => 'Alamat uji',
+        ]);
+        $order = Order::create([
+            'user_id' => $customer->id,
+            'address_id' => $address->id,
+            'status' => 'confirmed',
+            'total_price' => 21000,
+            'payment_method' => 'cod',
+            'payment_status' => 'unpaid',
+            'ordered_at' => now(),
+        ]);
+        Delivery::create([
+            'order_id' => $order->id,
+            'courier_id' => $courier->id,
+            'status' => 'assigned',
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.couriers.update', $courier), [
+                'name' => $courier->name,
+                'phone' => $courier->phone,
+                'nik' => $courier->nik,
+                'vehicle_id' => $this->availableVehicleId('Gran Max'),
+                'service_zone_id' => $courier->service_zone_id,
+                'email' => 'courier.vehicle-change@example.test',
+                'password' => 'CourierPass123',
+                'password_confirmation' => 'CourierPass123',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error', 'Kendaraan kurir tidak dapat diubah selama masih ada pengantaran aktif.');
+
+        $this->assertSame('Elf', $courier->fresh()->vehicle_type);
+        $this->assertDatabaseCount('users', 2);
     }
 
     public function test_admin_edit_generates_username_for_existing_courier_account_without_one(): void
@@ -155,7 +252,7 @@ class CourierManagementTest extends TestCase
                 'name' => 'Budi Santoso',
                 'phone' => '081234567890',
                 'nik' => '3201234567890123',
-                'vehicle_type' => 'Sepeda motor',
+                'vehicle_id' => $this->availableVehicleId('Elf'),
                 'service_zone_id' => $this->gunungAnyarZoneId(),
                 'email' => $account->email,
             ])
@@ -243,7 +340,8 @@ class CourierManagementTest extends TestCase
             'name' => 'Budi Santoso',
             'phone' => '081234567890',
             'nik' => '3201234567890123',
-            'vehicle_type' => 'Sepeda motor',
+            'vehicle_type' => 'Elf',
+            'vehicle_id' => $this->availableVehicleId('Elf'),
             'service_zone_id' => $this->gunungAnyarZoneId(),
             'is_available' => true,
         ]);
@@ -251,7 +349,17 @@ class CourierManagementTest extends TestCase
 
     private function gunungAnyarZoneId(): int
     {
-        return (int) ServiceZone::query()->where('code', 'WIL-05')->value('id');
+        return (int) ServiceZone::query()->where('code', 'WIL-1')->value('id');
+    }
+
+    private function availableVehicleId(string $vehicleType): int
+    {
+        return (int) Vehicle::query()
+            ->where('vehicle_type', $vehicleType)
+            ->where('is_active', true)
+            ->whereDoesntHave('courier')
+            ->orderBy('code')
+            ->value('id');
     }
 
     public function test_admin_courier_form_rejects_invalid_nik_and_vehicle_type(): void
@@ -263,12 +371,12 @@ class CourierManagementTest extends TestCase
                 'name' => 'Siti Aminah',
                 'phone' => '081234567890',
                 'nik' => '123456789012345',
-                'vehicle_type' => 'Motor antik',
+                'vehicle_id' => 'Motor antik',
                 'email' => 'siti.kurir@example.test',
                 'password' => 'CourierPass123',
                 'password_confirmation' => 'CourierPass123',
             ])
-            ->assertSessionHasErrors(['nik', 'vehicle_type'])
+            ->assertSessionHasErrors(['nik', 'vehicle_id'])
             ->assertSessionMissing('_old_input.nik');
 
         $this->assertDatabaseCount('couriers', 0);

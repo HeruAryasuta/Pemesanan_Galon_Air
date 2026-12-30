@@ -1,0 +1,33 @@
+services:
+    mysql:
+        image: mysql:8.4
+        restart: unless-stopped
+        environment:
+            MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+            MYSQL_DATABASE: ${DB_DATABASE:-pemesanan_galon_air}
+            MYSQL_USER: ${DB_USERNAME:-pemesanan_app}
+            MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+        ports:
+            - "127.0.0.1:${MYSQL_FORWARD_PORT:-3306}:3306"
+        volumes:
+            - mysql_data:/var/lib/mysql
+        healthcheck:
+            test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+
+    phpmyadmin:
+        image: phpmyadmin:5.2-apache
+        restart: unless-stopped
+        environment:
+            PMA_HOST: mysql
+            PMA_PORT: 3306
+        ports:
+            - "127.0.0.1:${PHPMYADMIN_FORWARD_PORT:-8081}:80"
+        depends_on:
+            mysql:
+                condition: service_healthy
+
+volumes:
+    mysql_data:

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ServiceZone;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -14,6 +15,11 @@ class CustomerController extends Controller
         $customers = User::query()
             ->where('role', 'customer')
             ->withCount('orders')
+            ->with(['addresses' => fn ($query) => $query
+                ->with('serviceZone')
+                ->where('is_saved', true)
+                ->orderByDesc('is_primary')
+                ->latest()])
             ->when($request->filled('search'), function ($query) use ($request): void {
                 $search = '%'.$request->string('search').'%';
 
@@ -24,10 +30,17 @@ class CustomerController extends Controller
                         ->orWhere('phone', 'like', $search);
                 });
             })
+            ->when($request->filled('service_zone_id'), function ($query) use ($request): void {
+                $query->whereHas('addresses', fn ($addressQuery) => $addressQuery
+                    ->where('is_saved', true)
+                    ->where('service_zone_id', (int) $request->input('service_zone_id')));
+            })
             ->latest()
             ->paginate(15);
 
-        return view('admin.customers.index', compact('customers'));
+        $serviceZones = ServiceZone::query()->where('is_active', true)->orderBy('region_label')->get();
+
+        return view('admin.customers.index', compact('customers', 'serviceZones'));
     }
 
     public function show(User $customer): View
@@ -35,7 +48,11 @@ class CustomerController extends Controller
         abort_if($customer->role !== 'customer', 404);
 
         $customer->loadCount('orders')->load([
-            'addresses' => fn ($query) => $query->where('is_saved', true)->orderByDesc('is_primary')->latest(),
+            'addresses' => fn ($query) => $query
+                ->with('serviceZone')
+                ->where('is_saved', true)
+                ->orderByDesc('is_primary')
+                ->latest(),
             'orders' => fn ($query) => $query->with('address')->latest()->take(10),
         ]);
 

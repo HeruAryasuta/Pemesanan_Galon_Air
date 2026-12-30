@@ -41,6 +41,11 @@
                             @if ($address->is_primary)
                                 <span class="rounded-full bg-[#edf2ff] px-2 py-0.5 text-[9px] font-bold text-[#31569e]">Utama</span>
                             @endif
+                            @if ($address->serviceZone)
+                                <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">{{ $address->serviceZone->region_label }}</span>
+                            @else
+                                <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-700">Wilayah belum ditetapkan</span>
+                            @endif
                         </div>
                         <p class="mt-1 whitespace-pre-line text-xs leading-5 text-slate-600">{{ $address->full_address }}</p>
                     </div>

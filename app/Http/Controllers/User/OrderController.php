@@ -28,7 +28,14 @@ class OrderController extends Controller
     {
         abort_if($order->user_id !== $request->user()->id, 403);
 
-        $order->load(['items.product', 'address.serviceZone', 'delivery.courier', 'delivery.routeStop.route']);
+        $order->load([
+            'items.product',
+            'address.serviceZone',
+            'deliveries.courier',
+            'deliveries.items.orderItem.product',
+            'delivery.courier',
+            'delivery.routeStop.route',
+        ]);
 
         return view('user.orders.show', compact('order'));
     }

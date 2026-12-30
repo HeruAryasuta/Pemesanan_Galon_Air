@@ -21,6 +21,7 @@ class ProfileTest extends TestCase
         $response->assertOk()
             ->assertSee('Pengaturan akun')
             ->assertSee('Informasi pribadi')
+            ->assertSee('Nomor telepon')
             ->assertSee('Ubah kata sandi')
         ->assertSee('Kelola alamat')
             ->assertSee('Alamat pengantaran')
@@ -69,6 +70,7 @@ class ProfileTest extends TestCase
             ->patch('/profile', [
                 'name' => 'Test User',
                 'email' => 'test@example.com',
+                'phone' => '081234567890',
             ]);
 
         $response
@@ -79,6 +81,7 @@ class ProfileTest extends TestCase
 
         $this->assertSame('Test User', $user->name);
         $this->assertSame('test@example.com', $user->email);
+        $this->assertSame('081234567890', $user->phone);
         $this->assertNull($user->email_verified_at);
     }
 
@@ -91,6 +94,7 @@ class ProfileTest extends TestCase
             ->patch('/profile', [
                 'name' => 'Test User',
                 'email' => $user->email,
+                'phone' => '081234567890',
             ]);
 
         $response
@@ -98,6 +102,32 @@ class ProfileTest extends TestCase
             ->assertRedirect('/profile');
 
         $this->assertNotNull($user->refresh()->email_verified_at);
+    }
+
+    public function test_customer_profile_requires_a_valid_indonesian_mobile_number(): void
+    {
+        $user = User::factory()->create(['phone' => null, 'role' => 'customer']);
+
+        $this->actingAs($user)
+            ->patch('/profile', [
+                'name' => $user->name,
+                'email' => $user->email,
+            ])
+            ->assertSessionHasErrors('phone');
+
+        $this->patch('/profile', [
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => '+6281234567890',
+        ])->assertSessionHasErrors('phone');
+
+        $this->patch('/profile', [
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => '081234567890',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('081234567890', $user->fresh()->phone);
     }
 
     public function test_user_can_delete_their_account(): void

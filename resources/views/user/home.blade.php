@@ -80,7 +80,7 @@
                                         Pesan Air Galon, LPG &amp; Minuman dari Rumah
                                     </h1>
                                     <p class="mx-auto mt-3 max-w-xl text-xs leading-5 text-slate-600 sm:text-sm sm:leading-6">
-                                        Pesan kebutuhan harian dengan mudah. Melayani pengiriman di Gunung Anyar<br class="hidden sm:block"> dan sekitarnya.
+                                        Pesan kebutuhan harian dengan mudah. Melayani wilayah Surabaya timur-selatan<br class="hidden sm:block"> dan Sidoarjo utara.
                                     </p>
                                     <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
                                         <a href="{{ route('user.products.index') }}" class="inline-flex items-center gap-2 rounded-lg bg-[#39d2ec] px-5 py-3 text-xs font-bold text-[#073b66] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#22c4e0]">
@@ -277,7 +277,7 @@
                 <div class="grid gap-5 sm:grid-cols-[1.5fr_1fr_1fr_1fr] lg:gap-10">
                     <div>
                         <h2 class="text-sm font-bold text-[#1a2437]">Padmatirta Wisesa Depo</h2>
-                        <p class="mt-2 max-w-xs text-[10px] leading-4 text-slate-600">Melayani kebutuhan harian dengan cepat dan tepat di area Gunung Anyar dan sekitarnya.</p>
+                        <p class="mt-2 max-w-xs text-[10px] leading-4 text-slate-600">Melayani wilayah Surabaya timur-selatan dan Sidoarjo utara.</p>
                     </div>
                     <div>
                         <h3 class="text-[10px] font-bold text-[#1a2437]">Layanan</h3>
@@ -297,9 +297,8 @@
                     <div>
                         <h3 class="text-[10px] font-bold text-[#1a2437]">Area Pengiriman</h3>
                         <ul class="mt-2 space-y-1.5 text-[10px] text-slate-600">
-                            <li>Gunung Anyar</li>
-                            <li>Medokan Ayu</li>
-                            <li>Rungkut</li>
+                            <li>Surabaya: Rungkut, Gunung Anyar, Sukolilo, Tenggilis Mejoyo, Wonocolo, Mulyorejo</li>
+                            <li>Sidoarjo: Waru/Wadung Asri, Gedangan, Sedati, Taman, Buduran</li>
                         </ul>
                     </div>
                 </div>

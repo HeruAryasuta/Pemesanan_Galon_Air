@@ -8,6 +8,32 @@
         <p class="mt-1 text-sm text-slate-500">Pantau performa operasional Padmatirta Wisesa Depo terkini.</p>
     </div>
 
+    @if (session('success') || $errors->any())
+        <div class="mb-4" role="status" aria-live="polite">
+            @if (session('success'))
+                <p class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{{ session('success') }}</p>
+            @else
+                <p class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{{ $errors->first() }}</p>
+            @endif
+        </div>
+    @endif
+
+    <section class="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border {{ $deliveryHoliday ? 'border-amber-200 bg-amber-50' : 'border-[#e6ebf5] bg-white' }} p-4 shadow-[0_4px_16px_rgba(36,57,110,0.05)]" aria-labelledby="delivery-availability-title">
+        <div>
+            <h2 id="delivery-availability-title" class="text-sm font-bold text-[#202a3b]">Status pengiriman</h2>
+            <p class="mt-1 text-xs {{ $deliveryHoliday ? 'text-amber-800' : 'text-slate-500' }}">
+                {{ $deliveryHoliday ? 'Pengiriman sedang libur. Pesanan baru tidak dapat dibuat; pesanan yang sudah ada tetap berjalan.' : 'Pengiriman sedang beroperasi dan pelanggan dapat membuat pesanan.' }}
+            </p>
+        </div>
+        <form method="POST" action="{{ route('admin.delivery-availability.update') }}">
+            @csrf
+            <input type="hidden" name="delivery_holiday" value="{{ $deliveryHoliday ? '0' : '1' }}">
+            <button type="submit" class="min-h-10 rounded-lg {{ $deliveryHoliday ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-amber-700 hover:bg-amber-800' }} px-4 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-[#31569e] focus:ring-offset-2">
+                {{ $deliveryHoliday ? 'Buka kembali pengiriman' : 'Aktifkan libur pengiriman' }}
+            </button>
+        </form>
+    </section>
+
     <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Ringkasan operasional">
         <article class="rounded-xl border border-[#e6ebf5] bg-white p-4 shadow-[0_4px_16px_rgba(36,57,110,0.05)]">
             <div class="flex items-start justify-between">
@@ -38,6 +64,7 @@
             </div>
             <p class="mt-3 text-[10px] font-medium text-blue-100">Pendapatan Diterima</p>
             <p class="mt-1 text-xl font-extrabold">Rp{{ number_format($stats['monthly_revenue'], 0, ',', '.') }}</p>
+            <p class="mt-1 text-[9px] text-blue-100">Berdasarkan tanggal pembayaran dikonfirmasi</p>
         </article>
         <article class="rounded-xl border border-[#e6ebf5] bg-white p-4 shadow-[0_4px_16px_rgba(36,57,110,0.05)]">
             <div class="flex items-start justify-between">
@@ -58,6 +85,62 @@
             </div>
             <p class="mt-3 text-[10px] font-medium text-slate-500">Kurir Tersedia</p>
             <p class="mt-1 text-2xl font-extrabold text-[#202a3b]">{{ $stats['available_couriers'] }}<span class="ml-1 text-sm font-medium text-slate-400">/ {{ $stats['total_couriers'] }}</span></p>
+            <p class="mt-1 text-[9px] text-slate-500">Target sopir: {{ $fleetPlan['target_drivers'] }}</p>
+        </article>
+    </section>
+
+    <section class="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]" aria-label="Rencana armada dan penerimaan pabrik">
+        <article class="rounded-xl border border-[#e6ebf5] bg-white p-4 shadow-[0_4px_16px_rgba(36,57,110,0.05)] sm:p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold text-[#202a3b]">Komposisi Armada Pengantaran</h2>
+                    <p class="mt-1 text-[10px] text-slate-500">Kendaraan yang sudah ditetapkan ke kurir digunakan untuk pemeriksaan muatan rute; ongkir checkout tetap memakai tarif lama.</p>
+                </div>
+                <span class="rounded-full bg-[#eef3ff] px-3 py-1 text-[10px] font-bold text-[#31569e]">{{ $fleetPlan['total_vehicles'] }} kendaraan operasional</span>
+            </div>
+            <div class="mt-4 overflow-x-auto">
+                <table class="w-full min-w-[560px] text-left text-xs">
+                    <thead class="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                        <tr>
+                            <th scope="col" class="py-2 pr-3">Jenis kendaraan</th>
+                            <th scope="col" class="px-3 py-2 text-right">Ditugaskan</th>
+                            <th scope="col" class="px-3 py-2 text-right">Sisa armada</th>
+                            <th scope="col" class="py-2 pl-3 text-right">Kapasitas poin</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#edf0f7]">
+                        @foreach ($fleetPlan['vehicles'] as $vehicle)
+                            <tr>
+                                <td class="py-2 pr-3 font-semibold text-slate-700">{{ $vehicle['type'] }}</td>
+                                <td class="px-3 py-2 text-right text-slate-600">{{ $vehicle['assigned_couriers'] }} / {{ $vehicle['quantity'] }}</td>
+                                <td class="px-3 py-2 text-right text-slate-600">{{ $vehicle['available_units'] }}</td>
+                                <td class="py-2 pl-3 text-right text-slate-600">{{ number_format($vehicle['capacity'], 0, ',', '.') }} poin</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot class="border-t border-[#edf0f7] font-bold text-[#202a3b]">
+                        <tr>
+                            <td class="pt-3 pr-3">Kapasitas seluruh armada</td>
+                            <td class="px-3 pt-3 text-right">{{ $fleetPlan['vehicles']->sum('assigned_couriers') }} / {{ number_format($fleetPlan['total_vehicles'], 0, ',', '.') }}</td>
+                            <td class="px-3 pt-3 text-right">{{ $fleetPlan['vehicles']->sum('available_units') }}</td>
+                            <td class="pt-3 pl-3 text-right">{{ number_format($fleetPlan['total_capacity'], 0, ',', '.') }} poin</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            @if ($fleetPlan['unassigned_couriers'] > 0)
+                <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[10px] text-amber-800">{{ $fleetPlan['unassigned_couriers'] }} kurir belum memakai jenis kendaraan armada baru. Tetapkan kendaraannya melalui <a href="{{ route('admin.couriers.index') }}" class="font-bold underline">Kelola Kurir</a>.</p>
+            @endif
+        </article>
+
+        <article class="rounded-xl border border-[#e6ebf5] bg-white p-4 shadow-[0_4px_16px_rgba(36,57,110,0.05)] sm:p-5">
+            <h2 class="text-sm font-bold text-[#202a3b]">Logistik Stok dari Pabrik</h2>
+            <p class="mt-1 text-[10px] text-slate-500">Perkiraan operasional harian; bukan catatan penerimaan aktual.</p>
+            <div class="mt-4 rounded-lg bg-[#f8faff] p-4">
+                <p class="text-xs font-semibold text-slate-600">{{ $fleetPlan['factory_inbound']['daily_trucks_min'] }}–{{ $fleetPlan['factory_inbound']['daily_trucks_max'] }} {{ $fleetPlan['factory_inbound']['truck_type'] }} per hari</p>
+                <p class="mt-2 text-xl font-extrabold text-[#173c91]">±{{ number_format($fleetPlan['factory_inbound']['capacity_per_truck'], 0, ',', '.') }} poin/truk</p>
+                <p class="mt-1 text-[10px] text-slate-500">Estimasi kapasitas harian: {{ number_format($fleetPlan['factory_inbound']['estimated_daily_capacity_min'], 0, ',', '.') }}–{{ number_format($fleetPlan['factory_inbound']['estimated_daily_capacity_max'], 0, ',', '.') }} poin.</p>
+            </div>
         </article>
     </section>
 

@@ -31,6 +31,7 @@ class ReportManagementTest extends TestCase
             'payment_status' => 'paid',
             'total_price' => 47000,
             'ordered_at' => '2026-09-30 20:00:00',
+            'paid_at' => '2026-09-30 20:00:00',
         ], 2);
         $this->createOrder($customer, $address, $product, [
             'status' => 'processing',
@@ -71,12 +72,57 @@ class ReportManagementTest extends TestCase
             'payment_status' => 'paid',
             'total_price' => 47000,
             'ordered_at' => '2026-10-01 16:59:59',
+            'paid_at' => '2026-10-01 16:59:59',
         ]);
 
         $this->actingAs($admin)
             ->get(route('admin.reports.index', ['from' => '2026-10-01', 'to' => '2026-10-01']))
             ->assertOk()
             ->assertSee('Rp47.000');
+    }
+
+    public function test_report_revenue_uses_payment_confirmation_date_instead_of_order_date(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $customer = User::factory()->create();
+        $address = Address::create([
+            'user_id' => $customer->id,
+            'label' => 'Rumah',
+            'full_address' => 'Jl. Gunung Anyar No. 10, Surabaya',
+        ]);
+        $product = $this->createProduct();
+
+        $this->createOrder($customer, $address, $product, [
+            'status' => 'delivered',
+            'payment_status' => 'paid',
+            'total_price' => 47000,
+            'ordered_at' => '2026-09-30 12:00:00',
+            'paid_at' => '2026-10-01 03:00:00',
+        ]);
+        $this->createOrder($customer, $address, $product, [
+            'status' => 'delivered',
+            'payment_status' => 'paid',
+            'total_price' => 26000,
+            'ordered_at' => '2026-10-01 04:00:00',
+            'paid_at' => '2026-10-02 03:00:00',
+        ]);
+        $this->createOrder($customer, $address, $product, [
+            'status' => 'cancelled',
+            'payment_status' => 'paid',
+            'total_price' => 99000,
+            'ordered_at' => '2026-09-30 12:00:00',
+            'paid_at' => '2026-10-01 05:00:00',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.reports.index', [
+                'period' => 'custom',
+                'from' => '2026-10-01',
+                'to' => '2026-10-01',
+            ]))
+            ->assertOk()
+            ->assertSee('Rp47.000')
+            ->assertDontSee('Rp172.000');
     }
 
     public function test_report_rejects_end_date_before_start_date(): void

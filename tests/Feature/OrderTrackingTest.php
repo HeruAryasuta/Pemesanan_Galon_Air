@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\Route;
 use App\Models\RouteStop;
 use App\Models\User;
+use App\Models\Vehicle;
 use Illuminate\Support\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -50,7 +51,8 @@ class OrderTrackingTest extends TestCase
         $courier = Courier::create([
             'name' => 'Budi Santoso',
             'phone' => '081234567890',
-            'vehicle_type' => 'Sepeda motor',
+            'vehicle_type' => 'Elf',
+            'vehicle_id' => Vehicle::query()->where('vehicle_type', 'Elf')->whereDoesntHave('courier')->value('id'),
             'is_available' => false,
         ]);
         $delivery = $order->delivery;
@@ -77,7 +79,7 @@ class OrderTrackingTest extends TestCase
             ->assertSee('Dalam pengantaran')
             ->assertSee('Kurir pengantaran')
             ->assertSee('Budi Santoso')
-            ->assertSee('Sepeda motor')
+            ->assertSee('Elf')
             ->assertSee('tel:081234567890')
             ->assertSee($eta->timezone(config('app.display_timezone'))->format('d M Y, H:i'));
     }

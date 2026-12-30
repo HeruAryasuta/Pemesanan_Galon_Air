@@ -1,10 +1,20 @@
-@props(['id', 'latitude' => null, 'longitude' => null, 'required' => false])
+@props(['id', 'latitude' => null, 'longitude' => null, 'required' => false, 'autoLocate' => false, 'autoLabel' => false])
 
-<div data-address-picker class="space-y-2.5">
+@php($maximumServiceRadiusKm = (int) config('routing.service_radius_km', 22))
+
+<div
+    data-address-picker
+    data-auto-locate="{{ $autoLocate ? 'true' : 'false' }}"
+    data-auto-label="{{ $autoLabel ? 'true' : 'false' }}"
+    data-depot-latitude="{{ config('routing.depot.latitude') }}"
+    data-depot-longitude="{{ config('routing.depot.longitude') }}"
+    data-service-radius-km="{{ $maximumServiceRadiusKm }}"
+    class="space-y-2.5"
+>
     <input type="hidden" data-reverse-geocode-url value="{{ route('user.addresses.reverse-geocode') }}">
     <div>
         <p class="text-[10px] font-semibold text-slate-700">Titik lokasi pada peta <span class="font-normal text-slate-500">({{ $required ? 'wajib untuk menghitung ongkir' : 'opsional' }})</span></p>
-        <p class="mt-1 text-[9px] leading-4 text-slate-500">Geser peta lalu ketuk titik alamat. Marker juga dapat digeser.</p>
+        <p class="mt-1 text-[9px] leading-4 text-slate-500">Geser peta lalu ketuk titik alamat. Marker juga dapat digeser. Jangkauan layanan maksimal {{ $maximumServiceRadiusKm }} km garis lurus dari depo.</p>
         <button
             type="button"
             data-use-current-location
@@ -55,5 +65,5 @@
             >
         </div>
     </div>
-    <p class="text-[9px] leading-4 text-slate-500">Alamat dan wilayah pengantaran akan dikenali otomatis jika area terdeteksi. Periksa kembali hasilnya sebelum menyimpan; jika wilayah tidak dikenali, pilih secara manual. Permintaan peta dan koordinat diproses oleh layanan publik OpenStreetMap.</p>
+    <p class="text-[9px] leading-4 text-slate-500">Alamat, kecamatan, dan wilayah pengantaran dikenali otomatis dari titik peta. Jika belum terdeteksi, geser marker ke titik yang lebih tepat. Permintaan peta dan koordinat diproses oleh layanan publik OpenStreetMap.</p>
 </div>

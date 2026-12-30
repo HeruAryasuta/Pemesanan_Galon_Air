@@ -6,6 +6,7 @@ use App\Models\Courier;
 use App\Models\CourierApplication;
 use App\Models\ServiceZone;
 use App\Models\User;
+use App\Models\Vehicle;
 use App\Support\CourierUsernameGenerator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -63,9 +64,10 @@ class CourierApplicationController extends Controller
             ->with('reviewer')
             ->latest()
             ->paginate(20);
-        $serviceZones = ServiceZone::query()->withCount('couriers')->orderBy('id')->get();
+        $serviceZones = ServiceZone::query()->where('is_active', true)->withCount('couriers')->orderBy('id')->get();
+        $availableVehicles = Vehicle::query()->where('is_active', true)->whereDoesntHave('courier')->orderBy('code')->get();
 
-        return view('admin.courier-applications.index', compact('applications', 'serviceZones'));
+        return view('admin.courier-applications.index', compact('applications', 'serviceZones', 'availableVehicles'));
     }
 
     public function approve(Request $request, CourierApplication $courierApplication): RedirectResponse
@@ -75,7 +77,8 @@ class CourierApplicationController extends Controller
         }
 
         $validated = $request->validate([
-            'service_zone_id' => ['required', 'integer', 'exists:service_zones,id'],
+            'service_zone_id' => ['required', 'integer', Rule::exists('service_zones', 'id')->where('is_active', true)],
+            'vehicle_id' => ['required', 'integer', Rule::exists('vehicles', 'id')->where('is_active', true)],
         ]);
 
         if (User::where('email', $courierApplication->email)->exists()) {
@@ -93,16 +96,25 @@ class CourierApplicationController extends Controller
                     abort(409, 'Pengajuan ini sudah pernah diproses.');
                 }
 
-                $zone = ServiceZone::query()->whereKey($validated['service_zone_id'])->lockForUpdate()->firstOrFail();
+                $zone = ServiceZone::query()->where('is_active', true)->whereKey($validated['service_zone_id'])->lockForUpdate()->firstOrFail();
                 if ($zone->couriers()->count() >= $zone->slot_count) {
                     throw new \RuntimeException('Slot wilayah sudah penuh. Tambahkan slot wilayah terlebih dahulu atau pilih wilayah lain.');
+                }
+                $vehicle = Vehicle::query()
+                    ->whereKey($validated['vehicle_id'])
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->first();
+                if (! $vehicle || $vehicle->courier()->exists()) {
+                    throw new \RuntimeException('Kendaraan tidak tersedia atau sudah ditetapkan kepada kurir lain.');
                 }
 
                 $courier = Courier::create([
                     'name' => $application->name,
                     'phone' => $application->phone,
                     'nik' => $application->nik,
-                    'vehicle_type' => $application->vehicle_type,
+                    'vehicle_type' => $vehicle->vehicle_type,
+                    'vehicle_id' => $vehicle->id,
                     'service_zone_id' => $zone->id,
                     'is_available' => true,
                 ]);

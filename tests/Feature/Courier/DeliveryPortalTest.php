@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Route as DeliveryRoute;
 use App\Models\RouteStop;
 use App\Models\User;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -69,7 +70,7 @@ class DeliveryPortalTest extends TestCase
             ->assertSee('Jl. Gunung Anyar No. 10, Surabaya')
             ->assertSee('Galon Portal Test')
             ->assertSee('Mulai pengantaran')
-            ->assertSee('Tampilkan rute dari depo')
+            ->assertSee('Tampilkan rute pulang-pergi')
             ->assertSee('data-courier-route-map', false)
             ->assertSee('data-depot-latitude="-7.3414987"', false)
             ->assertSee('data-depot-longitude="112.7677984"', false)
@@ -82,6 +83,12 @@ class DeliveryPortalTest extends TestCase
 
         $this->assertSame('in_transit', $delivery->fresh()->status);
         $this->assertSame('processing', $delivery->order->fresh()->status);
+        $customer = $delivery->order->user;
+        $this->assertDatabaseCount('notifications', 1);
+        $this->assertSame(
+            'delivery_status_changed',
+            $customer->notifications()->sole()->data['event'],
+        );
 
         $this->patch(route('courier.deliveries.status', $delivery), ['status' => 'delivered'])
             ->assertRedirect(route('courier.deliveries.show', $delivery))
@@ -90,15 +97,32 @@ class DeliveryPortalTest extends TestCase
         $this->assertSame('delivered', $delivery->fresh()->status);
         $this->assertNotNull($delivery->fresh()->delivered_at);
         $this->assertSame('delivered', $delivery->order->fresh()->status);
+        $this->assertSame('paid', $delivery->order->fresh()->payment_status);
+        $this->assertNotNull($delivery->order->fresh()->paid_at);
         $this->assertTrue($courier->fresh()->is_available);
+        $this->assertDatabaseCount('notifications', 2);
+        $notificationMessages = $customer->notifications()->get()->pluck('data.message')->implode(' ');
+        $this->assertStringContainsString('telah selesai diantarkan', $notificationMessages);
+        $this->assertStringContainsString('sedang dalam pengantaran', $notificationMessages);
 
         $this->get(route('courier.history'))
             ->assertOk()
             ->assertSee('Riwayat Pengantaran')
             ->assertSee('Pesanan #'.$delivery->order_id);
+
+        $this->actingAs($customer)
+            ->get(route('user.notifications.index'))
+            ->assertOk()
+            ->assertSee('Status pengiriman diperbarui')
+            ->assertSee('Notifikasi');
+
+        $this->get(route('user.orders.show', $delivery->order))
+            ->assertOk()
+            ->assertSee('Lunas')
+            ->assertDontSee('Belum dibayar');
     }
 
-    public function test_courier_can_see_route_map_and_saved_route_stop(): void
+    public function test_courier_can_see_the_assigned_round_trip_route_and_saved_stops(): void
     {
         $courier = $this->createCourier();
         $delivery = $this->createDelivery($courier, 'assigned');
@@ -106,13 +130,23 @@ class DeliveryPortalTest extends TestCase
             'latitude' => -7.35,
             'longitude' => 112.77,
         ]);
+        $secondDelivery = $this->createDelivery($courier, 'assigned');
+        $secondDelivery->order->address->update([
+            'latitude' => -7.36,
+            'longitude' => 112.78,
+        ]);
         $route = DeliveryRoute::create([
             'courier_id' => $courier->id,
             'route_date' => now()->toDateString(),
             'status' => 'planned',
             'total_distance_meters' => 1500,
             'total_duration_seconds' => 300,
-            'route_geometry' => [[112.7678, -7.3415], [112.77, -7.35]],
+            'route_geometry' => [
+                [112.7678, -7.3415],
+                [112.77, -7.35],
+                [112.78, -7.36],
+                [112.7678, -7.3415],
+            ],
         ]);
         RouteStop::create([
             'route_id' => $route->id,
@@ -120,33 +154,54 @@ class DeliveryPortalTest extends TestCase
             'visit_order' => 1,
             'distance_from_previous_meters' => 1500,
         ]);
+        RouteStop::create([
+            'route_id' => $route->id,
+            'delivery_id' => $secondDelivery->id,
+            'visit_order' => 2,
+            'distance_from_previous_meters' => 1200,
+        ]);
 
         $this->actingAs($courier->user)
             ->get(route('courier.dashboard'))
             ->assertOk()
             ->assertSee('Rute yang ditetapkan')
             ->assertSee('Rute #'.$route->id)
-            ->assertSee('1 titik')
+            ->assertSee('2 titik')
             ->assertSee('Jl. Gunung Anyar No. 10, Surabaya')
-            ->assertSee('Pemberhentian 1');
+            ->assertSee('Pemberhentian 1')
+            ->assertSee('Pemberhentian 2');
 
         $this->get(route('courier.deliveries.show', $delivery))
             ->assertOk()
             ->assertSee('data-courier-route-map', false)
             ->assertSee(route('courier.deliveries.route-from-depot', $delivery), false)
-            ->assertSee('Rute dari depo')
+            ->assertSee('Rute pulang-pergi')
+            ->assertSee('Tampilkan rute pulang-pergi')
             ->assertSee('Rute #'.$route->id)
             ->assertSee('1,5 km · 5 menit')
             ->assertSee('Urutan pemberhentian');
+
+        $this->postJson(route('courier.deliveries.route-from-depot', $delivery), [])
+            ->assertOk()
+            ->assertJsonPath('distance_meters', 1500)
+            ->assertJsonPath('duration_seconds', 300)
+            ->assertJsonPath('points.0.label', 'D')
+            ->assertJsonPath('points.1.label', '1')
+            ->assertJsonPath('points.2.label', '2')
+            ->assertJsonPath('geometry.3', [112.7678, -7.3415]);
 
         $this->patch(route('courier.deliveries.status', $delivery), ['status' => 'in_transit']);
         $this->assertSame('in_progress', $route->fresh()->status);
 
         $this->patch(route('courier.deliveries.status', $delivery), ['status' => 'delivered']);
+        $this->assertSame('in_progress', $route->fresh()->status);
+
+        $this->patch(route('courier.deliveries.status', $secondDelivery), ['status' => 'in_transit']);
+        $this->patch(route('courier.deliveries.status', $secondDelivery), ['status' => 'delivered']);
         $this->assertSame('completed', $route->fresh()->status);
     }
 
-    public function test_courier_can_request_a_road_route_from_the_depot_to_their_delivery(): void
+    public function test_courier_can_request_a_round_trip_route_when_no_optimized_route_is_assigned(): void
     {
         config([
             'services.osrm.url' => 'http://osrm.test',
@@ -155,8 +210,6 @@ class DeliveryPortalTest extends TestCase
         ]);
         Http::fake([
             'http://osrm.test/route/v1/driving/*' => function (HttpRequest $request) {
-                $legCount = 1;
-
                 return Http::response([
                     'code' => 'Ok',
                     'routes' => [[
@@ -164,9 +217,15 @@ class DeliveryPortalTest extends TestCase
                         'duration' => 456,
                         'geometry' => [
                             'type' => 'LineString',
-                            'coordinates' => [[112.75, -7.32], [112.76, -7.34], [112.77, -7.35]],
+                            'coordinates' => [
+                                [112.75, -7.32],
+                                [112.76, -7.34],
+                                [112.77, -7.35],
+                                [112.76, -7.34],
+                                [112.75, -7.32],
+                            ],
                         ],
-                        'legs' => array_fill(0, $legCount, ['distance' => 2345, 'duration' => 456]),
+                        'legs' => array_fill(0, 2, ['distance' => 2345, 'duration' => 456]),
                     ]],
                 ]);
             },
@@ -184,13 +243,16 @@ class DeliveryPortalTest extends TestCase
             ->assertOk()
             ->assertJsonPath('distance_meters', 2345)
             ->assertJsonPath('duration_seconds', 456)
-            ->assertJsonPath('geometry.0', [112.75, -7.32]);
+            ->assertJsonPath('geometry.0', [112.75, -7.32])
+            ->assertJsonPath('geometry.4', [112.75, -7.32])
+            ->assertJsonPath('points.0.label', 'D')
+            ->assertJsonPath('points.1.label', '1');
 
         Http::assertSent(function (HttpRequest $request): bool {
             $path = rawurldecode((string) parse_url($request->url(), PHP_URL_PATH));
 
             return str_starts_with($request->url(), 'http://osrm.test/route/v1/driving/')
-                && str_ends_with($path, '112.7500000,-7.3200000;112.7700000,-7.3500000');
+                && str_ends_with($path, '112.7500000,-7.3200000;112.7700000,-7.3500000;112.7500000,-7.3200000');
         });
     }
 
@@ -251,7 +313,8 @@ class DeliveryPortalTest extends TestCase
             'user_id' => $user->id,
             'name' => $name,
             'phone' => '081234567890',
-            'vehicle_type' => 'Sepeda motor',
+            'vehicle_type' => 'Elf',
+            'vehicle_id' => Vehicle::query()->where('vehicle_type', 'Elf')->whereDoesntHave('courier')->value('id'),
             'is_available' => false,
         ]);
     }

@@ -7,6 +7,8 @@ use App\Models\Courier;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\DeliveryAvailability;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +16,7 @@ use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DeliveryAvailability $deliveryAvailability): View
     {
         $validated = $request->validate([
             'period' => ['nullable', 'in:weekly,monthly,yearly,custom'],
@@ -32,7 +34,8 @@ class DashboardController extends Controller
             'total_orders' => Order::count(),
             'today_orders' => Order::whereBetween('ordered_at', [$utcRange($today), $utcRange($today->endOfDay())])->count(),
             'monthly_revenue' => Order::where('payment_status', 'paid')
-                ->whereBetween('ordered_at', [$utcRange($monthStart), $utcRange($monthEnd)])
+                ->where('status', '!=', 'cancelled')
+                ->whereBetween('paid_at', [$utcRange($monthStart), $utcRange($monthEnd)])
                 ->sum('total_price'),
             'active_customers' => User::query()
                 ->where('role', 'customer')
@@ -41,6 +44,39 @@ class DashboardController extends Controller
             'available_couriers' => Courier::where('is_available', true)->count(),
             'total_couriers' => Courier::count(),
             'low_stock_products' => Product::where('stock', '<', 10)->count(),
+        ];
+        $fleetVehicles = collect(config('courier.fleet_plan.vehicles', []));
+        $fleetVehicleTypes = $fleetVehicles->pluck('type')->all();
+        $assignedVehicleCounts = Vehicle::query()
+            ->whereIn('vehicle_type', $fleetVehicleTypes)
+            ->whereHas('courier')
+            ->selectRaw('vehicle_type, COUNT(*) as aggregate')
+            ->groupBy('vehicle_type')
+            ->pluck('aggregate', 'vehicle_type');
+        $availableVehicleCounts = Vehicle::query()
+            ->whereIn('vehicle_type', $fleetVehicleTypes)
+            ->where('is_active', true)
+            ->whereDoesntHave('courier')
+            ->selectRaw('vehicle_type, COUNT(*) as aggregate')
+            ->groupBy('vehicle_type')
+            ->pluck('aggregate', 'vehicle_type');
+        $fleetVehicles = $fleetVehicles->map(fn (array $vehicle): array => [
+            ...$vehicle,
+            'assigned_couriers' => (int) $assignedVehicleCounts->get($vehicle['type'], 0),
+            'available_units' => (int) $availableVehicleCounts->get($vehicle['type'], 0),
+        ]);
+        $factoryInbound = config('courier.fleet_plan.factory_inbound', []);
+        $fleetPlan = [
+            'vehicles' => $fleetVehicles,
+            'total_vehicles' => (int) $fleetVehicles->sum('quantity'),
+            'total_capacity' => (int) $fleetVehicles->sum(fn (array $vehicle): int => $vehicle['quantity'] * $vehicle['capacity']),
+            'target_drivers' => (int) config('courier.fleet_plan.target_drivers', 0),
+            'unassigned_couriers' => Courier::query()->whereNull('vehicle_id')->count(),
+            'factory_inbound' => [
+                ...$factoryInbound,
+                'estimated_daily_capacity_min' => (int) ($factoryInbound['daily_trucks_min'] * $factoryInbound['capacity_per_truck']),
+                'estimated_daily_capacity_max' => (int) ($factoryInbound['daily_trucks_max'] * $factoryInbound['capacity_per_truck']),
+            ],
         ];
 
         $statusCounts = Order::query()
@@ -143,6 +179,7 @@ class DashboardController extends Controller
             ->latest('ordered_at')
             ->take(5)
             ->get();
+        $deliveryHoliday = $deliveryAvailability->isOnHoliday();
 
         return view('admin.dashboard', compact(
             'stats',
@@ -156,6 +193,8 @@ class DashboardController extends Controller
             'trendStart',
             'trendEnd',
             'trendTitle',
+            'deliveryHoliday',
+            'fleetPlan',
         ));
     }
 }

@@ -32,7 +32,7 @@
 
     <p class="mb-4 text-xs text-slate-500">
         Periode {{ $from->format('d M Y') }} – {{ $to->format('d M Y') }}
-        <span class="ml-1">· Pendapatan menghitung pesanan lunas dan tidak dibatalkan.</span>
+        <span class="ml-1">· Pendapatan dihitung berdasarkan tanggal pembayaran dikonfirmasi; pesanan yang dibatalkan tidak dihitung.</span>
     </p>
 
     <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Ringkasan laporan">

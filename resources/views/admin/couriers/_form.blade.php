@@ -17,14 +17,20 @@
             @error('nik')<p class="mt-1 text-xs text-rose-700">{{ $message }}</p>@enderror
         </div>
         <div>
-            <label for="courier-vehicle" class="mb-1.5 block text-xs font-semibold text-slate-700">Jenis kendaraan</label>
-            <select id="courier-vehicle" name="vehicle_type" required class="w-full rounded-lg border-[#dce4f5] text-sm focus:border-[#31569e] focus:ring-[#31569e]">
-                <option value="">Pilih jenis kendaraan</option>
-                @foreach (config('courier.vehicle_capacities') as $vehicleType => $capacity)
-                    <option value="{{ $vehicleType }}" @selected(old('vehicle_type', $courier?->vehicle_type) === $vehicleType)>{{ $vehicleType }} — kapasitas {{ $capacity }} {{ config('courier.capacity_unit') }}</option>
+            <label for="courier-vehicle" class="mb-1.5 block text-xs font-semibold text-slate-700">Kendaraan tetap</label>
+            @if ($courier && ! $courier->vehicle_id)
+                <p class="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-[10px] text-amber-800">Kurir ini belum mendapat kendaraan armada. Pilih satu unit; kendaraan yang sama akan digunakan untuk semua rute kurir.</p>
+            @endif
+            <select id="courier-vehicle" name="vehicle_id" required class="w-full rounded-lg border-[#dce4f5] text-sm focus:border-[#31569e] focus:ring-[#31569e]">
+                <option value="">Pilih kendaraan tetap</option>
+                @foreach ($vehicles as $vehicle)
+                    <option value="{{ $vehicle->id }}" @selected((string) old('vehicle_id', $courier?->vehicle_id) === (string) $vehicle->id)>{{ $vehicle->code }} — {{ $vehicle->vehicle_type }} (kapasitas {{ $vehicle->capacity }} {{ config('courier.capacity_unit') }})</option>
                 @endforeach
             </select>
-            @error('vehicle_type')<p class="mt-1 text-xs text-rose-700">{{ $message }}</p>@enderror
+            @if ($vehicles->isEmpty())
+                <p class="mt-1 text-xs text-amber-700">Tidak ada kendaraan aktif yang tersedia.</p>
+            @endif
+            @error('vehicle_id')<p class="mt-1 text-xs text-rose-700">{{ $message }}</p>@enderror
         </div>
         <div>
             <label for="courier-service-zone" class="mb-1.5 block text-xs font-semibold text-slate-700">Wilayah tugas</label>
@@ -35,7 +41,7 @@
                         $isCurrentZone = (string) old('service_zone_id', $courier?->service_zone_id) === (string) $zone->id;
                         $isFull = $zone->couriers_count >= $zone->slot_count;
                     @endphp
-                    <option value="{{ $zone->id }}" @selected($isCurrentZone) @disabled($isFull && ! $isCurrentZone)>{{ $zone->name }} · {{ $zone->area_description }} ({{ $zone->couriers_count }}/{{ $zone->slot_count }} slot){{ $isFull && ! $isCurrentZone ? ' — penuh' : '' }}</option>
+                    <option value="{{ $zone->id }}" @selected($isCurrentZone) @disabled($isFull && ! $isCurrentZone)>{{ $zone->code }} — {{ $zone->region_label }} ({{ $zone->couriers_count }}/{{ $zone->slot_count }} slot){{ $isFull && ! $isCurrentZone ? ' — penuh' : '' }}</option>
                 @endforeach
             </select>
             <p class="mt-1 text-[10px] text-slate-500">Satu kurir hanya dapat ditetapkan pada satu wilayah.</p>

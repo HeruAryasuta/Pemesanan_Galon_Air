@@ -34,15 +34,15 @@ class DemoCourierRouteSeeder extends Seeder
             throw new RuntimeException('Akun kurir demo tidak ditemukan. Buat akun kurir demo terlebih dahulu.');
         }
 
-        $serviceZone = ServiceZone::query()->where('code', 'WIL-05')->firstOrFail();
+        $serviceZone = ServiceZone::query()->where('code', 'WIL-1')->firstOrFail();
         if ($courier->service_zone_id === null) {
             if ($serviceZone->couriers()->count() >= $serviceZone->slot_count) {
-                throw new RuntimeException('Slot Wilayah 5 sudah penuh. Tetapkan kurir demo ke Wilayah 5 atau tambahkan slot wilayah terlebih dahulu.');
+                throw new RuntimeException('Slot Wilayah 1 sudah penuh. Tetapkan kurir demo ke Wilayah 1 atau tambahkan slot wilayah terlebih dahulu.');
             }
 
             $courier->update(['service_zone_id' => $serviceZone->id]);
         } elseif ((int) $courier->service_zone_id !== (int) $serviceZone->id) {
-            throw new RuntimeException('Kurir demo harus ditetapkan pada Wilayah 5 agar sesuai dengan alamat demo.');
+            throw new RuntimeException('Kurir demo harus ditetapkan pada Wilayah 1 agar sesuai dengan alamat demo.');
         }
 
         $customer = User::query()->where('email', self::CUSTOMER_EMAIL)->first();
@@ -74,7 +74,7 @@ class DemoCourierRouteSeeder extends Seeder
         if ($address->service_zone_id === null) {
             $address->update(['service_zone_id' => $serviceZone->id]);
         } elseif ((int) $address->service_zone_id !== (int) $serviceZone->id) {
-            throw new RuntimeException('Alamat demo harus ditetapkan pada Wilayah 5.');
+            throw new RuntimeException('Alamat demo harus ditetapkan pada Wilayah 1.');
         }
 
         if ($address->latitude === null || $address->longitude === null) {

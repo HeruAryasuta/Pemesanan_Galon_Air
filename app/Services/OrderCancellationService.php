@@ -9,7 +9,9 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Route;
 use App\Models\RouteStop;
+use App\Models\StockMovement;
 use App\Models\User;
+use App\Notifications\DeliveryUpdateNotification;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -83,40 +85,53 @@ class OrderCancellationService
             throw new RuntimeException('Stok pesanan ini sudah pernah dipulihkan. Hubungi admin.');
         }
 
-        $delivery = Delivery::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
-        if ($delivery && ! in_array($delivery->status, ['pending', 'assigned'], true)) {
+        $deliveries = Delivery::query()
+            ->where('order_id', $lockedOrder->id)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+        if ($deliveries->contains(fn (Delivery $delivery): bool => ! in_array($delivery->status, ['pending', 'assigned'], true))) {
             throw new RuntimeException('Pengantaran sudah dimulai atau ditutup sehingga pesanan tidak dapat dibatalkan.');
         }
 
-        $courierId = $delivery?->courier_id;
-        $routeStop = $delivery
-            ? RouteStop::query()->where('delivery_id', $delivery->id)->lockForUpdate()->first()
-            : null;
+        $deliveryIds = $deliveries->modelKeys();
+        $routeStops = RouteStop::query()
+            ->whereIn('delivery_id', $deliveryIds)
+            ->orderBy('route_id')
+            ->lockForUpdate()
+            ->get();
+        $routeIds = $routeStops->pluck('route_id')->unique()->sort()->values();
+        $routes = Route::query()->whereIn('id', $routeIds)->orderBy('id')->lockForUpdate()->get();
+        $courierIds = $deliveries->pluck('courier_id')->filter()->map(fn ($id): int => (int) $id);
 
-        if ($routeStop) {
-            $route = Route::query()->whereKey($routeStop->route_id)->lockForUpdate()->firstOrFail();
+        foreach ($routes as $route) {
             if ($route->status !== 'planned') {
                 throw new RuntimeException('Kurir sudah memulai rute. Pesanan tidak dapat dibatalkan dari halaman ini.');
             }
-            $courierId = $courierId ?? $route->courier_id;
+            $courierIds->push((int) $route->courier_id);
 
-            $routeDeliveryIds = $route->stops()->pluck('delivery_id');
-            Delivery::query()
-                ->whereIn('id', $routeDeliveryIds)
-                ->where('id', '!=', $delivery->id)
+            $otherDeliveries = Delivery::query()
+                ->whereIn('id', $route->stops()->pluck('delivery_id'))
+                ->whereNotIn('id', $deliveryIds)
+                ->with('order.user')
                 ->lockForUpdate()
-                ->get()
-                ->each(fn (Delivery $routeDelivery) => $routeDelivery->update([
+                ->get();
+            $otherDeliveries->each(function (Delivery $routeDelivery): void {
+                $routeDelivery->update([
                     'courier_id' => null,
                     'status' => 'pending',
-                ]));
+                ]);
+            });
+            $otherDeliveries->pluck('order')->unique('id')->each(
+                fn (Order $otherOrder) => $otherOrder->user->notify(DeliveryUpdateNotification::scheduleRemoved($otherOrder)),
+            );
 
             $route->delete();
         }
 
         $items = OrderItem::query()
             ->where('order_id', $lockedOrder->id)
-            ->get(['product_id', 'quantity']);
+            ->get(['id', 'product_id', 'quantity']);
         $products = Product::query()
             ->whereIn('id', $items->pluck('product_id'))
             ->orderBy('id')
@@ -129,7 +144,22 @@ class OrderCancellationService
         }
 
         foreach ($items as $item) {
-            $products->get($item->product_id)->increment('stock', $item->quantity);
+            $product = $products->get($item->product_id);
+            $stockBefore = $product->stock;
+            $stockAfter = $stockBefore + $item->quantity;
+            $product->increment('stock', $item->quantity);
+            StockMovement::create([
+                'product_id' => $product->id,
+                'recorded_by' => $actor?->id,
+                'movement_type' => 'cancellation_return',
+                'quantity' => $item->quantity,
+                'stock_before' => $stockBefore,
+                'stock_after' => $stockAfter,
+                'reference_type' => 'order_item',
+                'reference_id' => $item->id,
+                'reference_label' => 'Pesanan #'.$lockedOrder->id,
+                'notes' => $reason,
+            ]);
         }
 
         $isPaid = $lockedOrder->payment_status === 'paid';
@@ -143,15 +173,21 @@ class OrderCancellationService
             'refund_status' => $isPaid ? 'pending' : 'not_required',
         ]);
 
-        if ($delivery) {
-            $delivery->update([
-                'courier_id' => null,
-                'status' => 'failed',
-                'delivered_at' => null,
-            ]);
+        if ($deliveries->isNotEmpty()) {
+            $deliveries->each(function (Delivery $delivery): void {
+                $delivery->update([
+                    'courier_id' => null,
+                    'status' => 'failed',
+                    'delivered_at' => null,
+                ]);
+            });
+
+            if ($actor?->id !== $lockedOrder->user_id) {
+                $lockedOrder->user->notify(DeliveryUpdateNotification::statusChanged($lockedOrder, 'failed'));
+            }
         }
 
-        if ($courierId) {
+        foreach ($courierIds->unique() as $courierId) {
             $hasActiveDeliveries = Courier::query()
                 ->find($courierId)
                 ?->deliveries()

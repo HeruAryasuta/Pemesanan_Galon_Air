@@ -21,6 +21,11 @@ class OrderPaymentTest extends TestCase
     public function test_customer_can_upload_transfer_proof_for_their_order(): void
     {
         Storage::fake('local');
+        config([
+            'payments.bank_transfer.bank_name' => 'ShopeePay',
+            'payments.bank_transfer.account_name' => 'Moch. Naufal Nashiruddin',
+            'payments.bank_transfer.account_number' => '1234567890',
+        ]);
         [$customer, $order] = $this->createTransferOrder();
         $proof = $this->proofImage();
 
@@ -37,7 +42,11 @@ class OrderPaymentTest extends TestCase
 
         $this->get(route('user.orders.show', $order))
             ->assertOk()
-            ->assertSee('Menunggu verifikasi admin');
+            ->assertSee('Menunggu verifikasi admin')
+            ->assertSee('DANA · 1234567890')
+            ->assertSee('GoPay · 1234567890')
+            ->assertSee('M*** N*** N***')
+            ->assertDontSee('Moch. Naufal Nashiruddin');
     }
 
     public function test_customer_can_replace_rejected_proof_and_review_note_is_cleared(): void
@@ -118,6 +127,14 @@ class OrderPaymentTest extends TestCase
         $this->assertNotNull($order->stock_restored_at);
         $this->assertSame('Batas waktu pembayaran transfer telah berakhir.', $order->cancellation_reason);
         $this->assertSame(6, $product->fresh()->stock);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'movement_type' => 'cancellation_return',
+            'quantity' => 2,
+            'stock_before' => 4,
+            'stock_after' => 6,
+            'reference_type' => 'order_item',
+        ]);
 
         Artisan::call('orders:expire-unpaid-bank-transfers');
 

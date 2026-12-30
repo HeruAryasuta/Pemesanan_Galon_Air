@@ -46,10 +46,12 @@ class ProductCatalogTest extends TestCase
             ->assertSee('Rekomendasi')
             ->assertSee('Cara Pesan')
             ->assertSee('Tentang Kami')
-            ->assertSee('href="' . route('user.products.index') . '"', false)
+            ->assertSee('href="'.route('user.products.index').'"', false)
             ->assertSee('border-[#173c91] text-[#09296d]', false)
             ->assertSee('aria-current="page"', false)
             ->assertSee('Air Mineral 19 Liter')
+            ->assertSee('Stok: 8 galon')
+            ->assertSee('Minimal 50 galon')
             ->assertSee('Air Galon')
             ->assertDontSee('Produk Nonaktif');
     }
@@ -228,9 +230,54 @@ class ProductCatalogTest extends TestCase
             ->assertSee('aria-current="page"', false)
             ->assertSee($product->name)
             ->assertSee($product->description)
+            ->assertSee('Stok: 12 galon')
+            ->assertSee('Minimal pemesanan: 50 galon')
+            ->assertSee('min="50"', false)
+            ->assertSee('value="50"', false)
             ->assertSee('Tambah ke Keranjang')
             ->assertSee($relatedProduct->name)
             ->assertSee(route('user.cart.store'));
+    }
+
+    public function test_live_stock_endpoint_returns_exact_stock_for_active_products_only(): void
+    {
+        $category = Category::create([
+            'name' => 'Air Galon',
+            'slug' => 'air-galon',
+        ]);
+        $activeProduct = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Produk Aktif',
+            'slug' => 'produk-aktif',
+            'price' => 18000,
+            'stock' => 27,
+            'unit' => 'galon',
+            'is_active' => true,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Produk Nonaktif',
+            'slug' => 'produk-nonaktif',
+            'price' => 18000,
+            'stock' => 99,
+            'unit' => 'galon',
+            'is_active' => false,
+        ]);
+
+        $this->getJson(route('user.products.stock'))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertExactJson([
+                'products' => [
+                    [
+                        'id' => $activeProduct->id,
+                        'stock' => 27,
+                        'min_order' => 50,
+                        'max_order_quantity' => null,
+                        'unit' => 'galon',
+                    ],
+                ],
+            ]);
     }
 
     public function test_inactive_product_detail_is_not_available(): void
@@ -262,14 +309,19 @@ class ProductCatalogTest extends TestCase
 
         $this->seed(ProductCatalogSeeder::class);
 
-        $this->assertSame(5, Product::count());
+        $this->assertSame(14, Product::count());
         $this->assertSame(3, $product->fresh()->stock);
         $this->assertDatabaseHas('products', [
-            'slug' => 'lpg-pertamina-12kg-biru',
-            'price' => 215000,
+            'slug' => 'bright-gas-12kg-isi',
+            'name' => 'BRIGHT GAS 12Kg isi',
+            'price' => 230000,
             'stock' => 0,
-            'image_path' => 'images/products/lpg-pertamina-12kg.svg',
+            'length_cm' => 28,
+            'width_cm' => 28,
+            'height_cm' => 58,
+            'weight_grams' => 27100,
         ]);
+        $this->assertDatabaseMissing('products', ['slug' => 'galon-cleo-19-liter']);
         $this->assertDatabaseHas('categories', ['slug' => 'air-mineral', 'name' => 'Air Mineral']);
     }
 }
